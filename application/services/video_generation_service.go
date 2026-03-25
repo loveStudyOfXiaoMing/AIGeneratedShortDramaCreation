@@ -297,6 +297,17 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	// 构建完整的提示词：风格提示词 + 约束提示词 + 用户提示词
 	prompt := videoGen.Prompt
 
+	stylePrompt := ""
+	if drama.Style != "" && drama.Style != "realistic" {
+		stylePrompt = s.promptI18n.GetStylePrompt(drama.Style)
+		if stylePrompt != "" {
+			s.log.Infow("Added style prompt to video generation",
+				"id", videoGenID,
+				"style", drama.Style,
+				"style_prompt_length", len(stylePrompt))
+		}
+	}
+
 	// 2. 添加视频约束提示词
 	// 根据参考图模式选择对应的约束提示词
 	referenceMode := "single" // 默认单图模式
@@ -320,18 +331,25 @@ func (s *VideoGenerationService) ProcessVideoGeneration(videoGenID uint) {
 	}
 
 	constraintPrompt := s.promptI18n.GetVideoConstraintPrompt(referenceMode)
+	promptSections := make([]string, 0, 3)
+	if stylePrompt != "" {
+		promptSections = append(promptSections, stylePrompt)
+	}
 	if constraintPrompt != "" {
-		prompt = constraintPrompt + "\n\n" + prompt
+		promptSections = append(promptSections, constraintPrompt)
 		s.log.Infow("Added constraint prompt to video generation",
 			"id", videoGenID,
 			"reference_mode", referenceMode,
 			"constraint_prompt_length", len(constraintPrompt))
 	}
+	promptSections = append(promptSections, videoGen.Prompt)
+	prompt = strings.Join(promptSections, "\n\n")
 
 	// 打印完整的提示词信息
 	s.log.Infow("Video generation prompts",
 		"id", videoGenID,
 		"user_prompt", videoGen.Prompt,
+		"style_prompt", stylePrompt,
 		"constraint_prompt", constraintPrompt,
 		"final_prompt", prompt)
 
@@ -572,25 +590,67 @@ func (s *VideoGenerationService) updateVideoGenError(videoGenID uint, errorMsg s
 	}
 }
 
+func normalizeVideoProvider(provider string) string {
+	return strings.ToLower(strings.TrimSpace(provider))
+}
+
+func isChatfireVideoEndpoint(endpoint string) bool {
+	normalized := strings.ToLower(endpoint)
+	return strings.Contains(normalized, "/video/generations") || strings.Contains(normalized, "/video/task")
+}
+
+func isVolcesVideoEndpoint(endpoint string) bool {
+	normalized := strings.ToLower(endpoint)
+	return strings.Contains(normalized, "/contents/generations/tasks")
+}
+
+func buildVideoClient(config *models.AIServiceConfig, fallbackProvider string, model string) (video.VideoClient, error) {
+	endpoint := strings.TrimSpace(config.Endpoint)
+	queryEndpoint := strings.TrimSpace(config.QueryEndpoint)
+	actualProvider := normalizeVideoProvider(config.Provider)
+	if actualProvider == "" {
+		actualProvider = normalizeVideoProvider(fallbackProvider)
+	}
+
+	switch actualProvider {
+	case "chatfire":
+		return video.NewChatfireClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+	case "doubao", "volcengine", "volces", "ark":
+		return video.NewVolcesArkClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+	case "openai", "sora", "openclaw", "custom_relay":
+		switch {
+		case isChatfireVideoEndpoint(endpoint) || isChatfireVideoEndpoint(queryEndpoint):
+			return video.NewChatfireClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+		case isVolcesVideoEndpoint(endpoint) || isVolcesVideoEndpoint(queryEndpoint):
+			return video.NewVolcesArkClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+		default:
+			return video.NewOpenAISoraClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+		}
+	case "runway":
+		return video.NewRunwayClient(config.BaseURL, config.APIKey, model), nil
+	case "pika":
+		return video.NewPikaClient(config.BaseURL, config.APIKey, model), nil
+	case "minimax":
+		return video.NewMinimaxClient(config.BaseURL, config.APIKey, model), nil
+	default:
+		if isChatfireVideoEndpoint(endpoint) || isChatfireVideoEndpoint(queryEndpoint) {
+			return video.NewChatfireClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+		}
+		if isVolcesVideoEndpoint(endpoint) || isVolcesVideoEndpoint(queryEndpoint) {
+			return video.NewVolcesArkClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+		}
+		return video.NewOpenAISoraClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
+	}
+}
+
 func (s *VideoGenerationService) getVideoClient(provider string, modelName string) (video.VideoClient, error) {
 	// 根据模型名称获取AI配置
 	var config *models.AIServiceConfig
 	var err error
 
-	if modelName != "" {
-		config, err = s.aiService.GetConfigForModel("video", modelName)
-		if err != nil {
-			s.log.Warnw("Failed to get config for model, using default", "model", modelName, "error", err)
-			config, err = s.aiService.GetDefaultConfig("video")
-			if err != nil {
-				return nil, fmt.Errorf("no video AI config found: %w", err)
-			}
-		}
-	} else {
-		config, err = s.aiService.GetDefaultConfig("video")
-		if err != nil {
-			return nil, fmt.Errorf("no video AI config found: %w", err)
-		}
+	config, err = s.aiService.GetPreferredConfig("video", provider, modelName)
+	if err != nil {
+		return nil, fmt.Errorf("no video AI config found: %w", err)
 	}
 
 	// 使用配置中的信息创建客户端
@@ -601,31 +661,9 @@ func (s *VideoGenerationService) getVideoClient(provider string, modelName strin
 		model = config.Model[0]
 	}
 
-	// 根据配置中的 provider 创建对应的客户端
-	var endpoint string
-	var queryEndpoint string
-
-	switch config.Provider {
-	case "chatfire":
-		endpoint = "/video/generations"
-		queryEndpoint = "/video/task/{taskId}"
-		return video.NewChatfireClient(baseURL, apiKey, model, endpoint, queryEndpoint), nil
-	case "doubao", "volcengine", "volces":
-		endpoint = "/contents/generations/tasks"
-		queryEndpoint = "/contents/generations/tasks/{taskId}"
-		return video.NewVolcesArkClient(baseURL, apiKey, model, endpoint, queryEndpoint), nil
-	case "openai":
-		// OpenAI Sora 使用 /v1/videos 端点
-		return video.NewOpenAISoraClient(baseURL, apiKey, model), nil
-	case "runway":
-		return video.NewRunwayClient(baseURL, apiKey, model), nil
-	case "pika":
-		return video.NewPikaClient(baseURL, apiKey, model), nil
-	case "minimax":
-		return video.NewMinimaxClient(baseURL, apiKey, model), nil
-	default:
-		return nil, fmt.Errorf("unsupported video provider: %s", provider)
-	}
+	config.BaseURL = baseURL
+	config.APIKey = apiKey
+	return buildVideoClient(config, provider, model)
 }
 
 func (s *VideoGenerationService) RecoverPendingTasks() {
@@ -730,8 +768,9 @@ func (s *VideoGenerationService) BatchGenerateVideosForEpisode(episodeID string)
 		return nil, fmt.Errorf("episode not found")
 	}
 
+	storyboards := preferredStoryboardsForGeneration(episode.Storyboards)
 	var results []*models.VideoGeneration
-	for _, storyboard := range episode.Storyboards {
+	for _, storyboard := range storyboards {
 		if storyboard.ImagePrompt == nil {
 			continue
 		}

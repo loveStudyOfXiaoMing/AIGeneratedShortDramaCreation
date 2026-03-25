@@ -2,100 +2,82 @@
   <div v-loading="loading" class="config-list">
     <el-empty v-if="!loading && configs.length === 0" :description="$t('aiConfig.empty')" />
 
-    <el-card 
-      v-for="config in configs" 
-      :key="config.id" 
-      class="config-card"
-      shadow="hover"
-    >
-      <div class="config-header">
-        <div class="config-title">
-          <h3>{{ config.name }}</h3>
-          <el-tag v-if="config.is_active" type="success" size="small">{{ $t('aiConfig.enabled') }}</el-tag>
-          <el-tag v-else type="info" size="small">{{ $t('aiConfig.disabled') }}</el-tag>
-        </div>
-        <div class="config-actions">
-          <el-button v-if="showTestButton" text @click="$emit('test', config)" :icon="Connection">
-            {{ $t('aiConfig.actions.test') }}
-          </el-button>
-          <el-button text @click="$emit('edit', config)" :icon="Edit">
-            {{ $t('common.edit') }}
-          </el-button>
-          <el-button 
-            text 
-            :type="config.is_active ? 'warning' : 'success'"
-            @click="$emit('toggle-active', config)"
-          >
-            {{ config.is_active ? $t('aiConfig.disable') : $t('aiConfig.enable') }}
-          </el-button>
-          <el-popconfirm
-            :title="$t('aiConfig.messages.deleteConfirm')"
-            @confirm="$emit('delete', config)"
-          >
-            <template #reference>
-              <el-button text type="danger" :icon="Delete">
-                {{ $t('common.delete') }}
-              </el-button>
-            </template>
-          </el-popconfirm>
-        </div>
-      </div>
+    <BaseCard v-for="config in configs" :key="config.id" hoverable class="config-card">
+      <template #header>
+        <div class="config-header">
+          <div class="config-header-main">
+            <div class="config-tags">
+              <el-tag size="small" effect="plain">{{ config.provider || 'relay' }}</el-tag>
+              <el-tag v-if="config.is_active" size="small" type="success">{{ $t('aiConfig.enabled') }}</el-tag>
+              <el-tag v-else size="small" type="info">{{ $t('aiConfig.disabled') }}</el-tag>
+            </div>
+            <div>
+              <h3 class="config-name">{{ config.name }}</h3>
+              <p class="config-url">{{ config.base_url }}</p>
+            </div>
+          </div>
 
-      <div class="config-info">
-        <div class="info-item">
-          <label>Base URL：</label>
-          <span class="url-text">{{ config.base_url }}</span>
+          <div class="config-actions">
+            <el-button v-if="showTestButton" text @click="$emit('test', config)" :icon="Connection">
+              {{ $t('aiConfig.actions.test') }}
+            </el-button>
+            <el-button text @click="$emit('edit', config)" :icon="Edit">{{ $t('common.edit') }}</el-button>
+            <el-button text :type="config.is_active ? 'warning' : 'success'" @click="$emit('toggleActive', config)">
+              {{ config.is_active ? $t('aiConfig.disable') : $t('aiConfig.enable') }}
+            </el-button>
+            <el-popconfirm :title="$t('aiConfig.messages.deleteConfirm')" @confirm="$emit('delete', config)">
+              <template #reference>
+                <el-button text type="danger" :icon="Delete">{{ $t('common.delete') }}</el-button>
+              </template>
+            </el-popconfirm>
+          </div>
+        </div>
+      </template>
+
+      <div class="metric-grid">
+        <div class="metric-card">
+          <label>Endpoint</label>
+          <span>{{ config.endpoint || '/chat/completions' }}</span>
         </div>
 
-        <div class="info-item">
-          <label>{{ $t('aiConfig.endpoint') }}：</label>
-          <span>{{ config.endpoint || '/v1/chat/completions' }}</span>
+        <div class="metric-card">
+          <label>Query Endpoint</label>
+          <span>{{ config.query_endpoint || 'Not required' }}</span>
         </div>
 
-        <div v-if="config.service_type === 'video' && config.query_endpoint" class="info-item">
-          <label>{{ $t('aiConfig.queryEndpoint') }}：</label>
-          <span>{{ config.query_endpoint }}</span>
-        </div>
-
-        <div class="info-item">
-          <label>优先级：</label>
-          <el-tag size="small" :type="(config.priority || 0) >= 50 ? 'danger' : (config.priority || 0) >= 20 ? 'warning' : 'info'">
+        <div class="metric-card">
+          <label>Priority</label>
+          <el-tag size="small" :type="priorityType(config.priority || 0)">
             {{ config.priority || 0 }}
           </el-tag>
         </div>
 
-        <div class="info-item">
-          <label>模型：</label>
-          <template v-if="Array.isArray(config.model)">
-            <el-tag 
-              v-for="(model, index) in config.model" 
-              :key="index" 
-              size="small" 
-              effect="plain"
-              style="margin-right: 4px"
-            >
+        <div class="metric-card">
+          <label>API Key</label>
+          <span class="font-mono">{{ maskApiKey(config.api_key) }}</span>
+        </div>
+
+        <div class="metric-card models-card">
+          <label>Models</label>
+          <div class="model-list">
+            <el-tag v-for="model in config.model" :key="model" size="small" effect="plain">
               {{ model }}
             </el-tag>
-          </template>
-          <el-tag v-else size="small" effect="plain">{{ config.model }}</el-tag>
+          </div>
         </div>
 
-        <div class="info-item">
-          <label>API Key：</label>
-          <span class="api-key">{{ maskApiKey(config.api_key) }}</span>
-        </div>
-
-        <div class="info-item">
-          <label>创建时间：</label>
-          <span class="time-text">{{ formatDate(config.created_at) }}</span>
+        <div class="metric-card">
+          <label>Created</label>
+          <span>{{ formatDate(config.created_at) }}</span>
         </div>
       </div>
-    </el-card>
+    </BaseCard>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Connection, Edit, Delete } from '@element-plus/icons-vue'
+import { Connection, Delete, Edit } from '@element-plus/icons-vue'
+import { BaseCard } from '@/components/common'
 import type { AIServiceConfig } from '@/types/ai'
 
 defineProps<{
@@ -114,105 +96,119 @@ defineEmits<{
 const maskApiKey = (key: string) => {
   if (!key) return ''
   if (key.length <= 8) return '***'
-  return key.substring(0, 4) + '***' + key.substring(key.length - 4)
+  return `${key.slice(0, 4)}***${key.slice(-4)}`
 }
 
-const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleString('zh-CN')
+const formatDate = (value: string) => new Date(value).toLocaleString('zh-CN')
+
+const priorityType = (priority: number) => {
+  if (priority >= 50) return 'danger'
+  if (priority >= 20) return 'warning'
+  return 'info'
 }
 </script>
 
 <style scoped>
 .config-list {
   display: grid;
-  gap: 1rem;
-  min-height: 300px;
+  gap: 14px;
+  min-height: 320px;
 }
 
 .config-card {
-  transition: all 0.2s ease;
-  background: var(--bg-card);
-  border: 1px solid var(--border-primary);
-}
-
-.config-card :deep(.el-card__body) {
-  padding: 1.25rem;
-}
-
-.config-card:hover {
-  border-color: var(--border-secondary);
+  overflow: hidden;
 }
 
 .config-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-primary);
+  gap: 18px;
+  width: 100%;
 }
 
-.config-title {
+.config-header-main {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.config-title h3 {
+.config-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.config-name {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+}
+
+.config-url {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  line-height: 1.6;
 }
 
 .config-actions {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
-.config-info {
+.metric-grid {
   display: grid;
-  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.info-item {
+.metric-card {
   display: flex;
-  align-items: center;
-  font-size: 0.875rem;
-  color: var(--text-primary);
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.02);
 }
 
-.info-item label {
-  min-width: 5.5rem;
+.metric-card label {
   color: var(--text-muted);
-  font-weight: 500;
+  font-size: 0.74rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
-.info-item span {
+.metric-card span {
   color: var(--text-secondary);
+  word-break: break-word;
+  line-height: 1.6;
 }
 
-.url-text {
-  color: #0ea5e9 !important;
-  word-break: break-all;
+.models-card {
+  grid-column: 1 / -1;
 }
 
-.api-key {
-  font-family: monospace;
-  color: var(--text-muted) !important;
+.model-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.time-text {
-  color: var(--text-muted) !important;
-  font-size: 0.8125rem;
-}
+@media (max-width: 900px) {
+  .config-header {
+    flex-direction: column;
+  }
 
-/* Dark mode overrides */
-.dark .config-card {
-  background: var(--bg-card);
-}
+  .config-actions {
+    justify-content: flex-start;
+  }
 
-.dark .config-card :deep(.el-card__body) {
-  background: transparent;
+  .metric-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -8,17 +8,19 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/textproto" // Added for explicit MIME header control
+	"net/textproto"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
 type OpenAISoraClient struct {
-	BaseURL    string
-	APIKey     string
-	Model      string
-	HTTPClient *http.Client
+	BaseURL       string
+	APIKey        string
+	Model         string
+	Endpoint      string
+	QueryEndpoint string
+	HTTPClient    *http.Client
 }
 
 type OpenAISoraResponse struct {
@@ -32,24 +34,59 @@ type OpenAISoraResponse struct {
 	Size        string `json:"size"`
 	Seconds     string `json:"seconds"`
 	Quality     string `json:"quality"`
-	VideoURL    string `json:"video_url"` // 直接的video_url字段
+	VideoURL    string `json:"video_url"`
 	Video       struct {
 		URL string `json:"url"`
-	} `json:"video"` // 嵌套的video.url字段（兼容）
+	} `json:"video"`
 	Error struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
 	} `json:"error"`
 }
 
-func NewOpenAISoraClient(baseURL, apiKey, model string) *OpenAISoraClient {
+func NewOpenAISoraClient(baseURL, apiKey, model, endpoint, queryEndpoint string) *OpenAISoraClient {
+	if endpoint == "" {
+		endpoint = "/videos"
+	}
+	if queryEndpoint == "" {
+		queryEndpoint = "/videos/{taskId}"
+	}
+
 	return &OpenAISoraClient{
-		BaseURL: baseURL,
-		APIKey:  apiKey,
-		Model:   model,
+		BaseURL:       baseURL,
+		APIKey:        apiKey,
+		Model:         model,
+		Endpoint:      endpoint,
+		QueryEndpoint: queryEndpoint,
 		HTTPClient: &http.Client{
 			Timeout: 300 * time.Second,
 		},
+	}
+}
+
+func joinURL(baseURL, endpoint string) string {
+	if endpoint == "" {
+		return baseURL
+	}
+
+	trimmedBase := strings.TrimRight(baseURL, "/")
+	trimmedEndpoint := strings.TrimLeft(endpoint, "/")
+	if trimmedBase == "" {
+		return "/" + trimmedEndpoint
+	}
+	return trimmedBase + "/" + trimmedEndpoint
+}
+
+func resolveTaskEndpoint(endpoint, taskID string) string {
+	switch {
+	case strings.Contains(endpoint, "{taskId}"):
+		return strings.ReplaceAll(endpoint, "{taskId}", taskID)
+	case strings.Contains(endpoint, "{task_id}"):
+		return strings.ReplaceAll(endpoint, "{task_id}", taskID)
+	case strings.HasSuffix(endpoint, "/"+taskID):
+		return endpoint
+	default:
+		return strings.TrimRight(endpoint, "/") + "/" + taskID
 	}
 }
 
@@ -70,46 +107,56 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
-	// Add basic fields
-	writer.WriteField("model", model)
-	writer.WriteField("prompt", prompt)
+	if err := writer.WriteField("model", model); err != nil {
+		return nil, fmt.Errorf("write model field: %w", err)
+	}
+	if err := writer.WriteField("prompt", prompt); err != nil {
+		return nil, fmt.Errorf("write prompt field: %w", err)
+	}
 
 	if options.Duration > 0 {
-		writer.WriteField("seconds", fmt.Sprintf("%d", options.Duration))
+		if err := writer.WriteField("seconds", fmt.Sprintf("%d", options.Duration)); err != nil {
+			return nil, fmt.Errorf("write duration field: %w", err)
+		}
 	}
 
 	if options.Resolution != "" {
-		writer.WriteField("size", options.Resolution)
+		if err := writer.WriteField("size", options.Resolution); err != nil {
+			return nil, fmt.Errorf("write size field: %w", err)
+		}
 	}
 
-	// [PR FIX START]
-	// The OpenAI Sora API requires 'input_reference' to be a file upload (binary), not a URL string
-	// set the Content-Type header (e.g., image/png) or the API returns 400
-	if imageURL != "" {
-		var imageData []byte
-		var mimeType string
-		var filename string = "reference_image.png"
+	primaryReference := imageURL
+	if primaryReference == "" {
+		switch {
+		case options.FirstFrameURL != "":
+			primaryReference = options.FirstFrameURL
+		case len(options.ReferenceImageURLs) > 0:
+			primaryReference = options.ReferenceImageURLs[0]
+		case options.LastFrameURL != "":
+			primaryReference = options.LastFrameURL
+		}
+	}
 
-		if strings.HasPrefix(imageURL, "data:") {
-			// Case A: Handle Base64 Data URI (often stored in DB)
-			parts := strings.Split(imageURL, ",")
+	if primaryReference != "" {
+		var imageData []byte
+		mimeType := "image/png"
+		filename := "reference.png"
+
+		if strings.HasPrefix(primaryReference, "data:") {
+			parts := strings.SplitN(primaryReference, ",", 2)
 			if len(parts) != 2 {
 				return nil, fmt.Errorf("invalid data URI format")
 			}
 
-			// Extract mime type from header (e.g., "data:image/jpeg;base64")
 			header := parts[0]
-			if strings.Contains(header, "image/jpeg") || strings.Contains(header, "image/jpg") {
+			switch {
+			case strings.Contains(header, "image/jpeg"), strings.Contains(header, "image/jpg"):
 				mimeType = "image/jpeg"
 				filename = "reference.jpg"
-			} else if strings.Contains(header, "image/png") {
-				mimeType = "image/png"
-				filename = "reference.png"
-			} else if strings.Contains(header, "image/webp") {
+			case strings.Contains(header, "image/webp"):
 				mimeType = "image/webp"
 				filename = "reference.webp"
-			} else {
-				mimeType = "image/png" // Default fallback
 			}
 
 			decoded, err := base64.StdEncoding.DecodeString(parts[1])
@@ -117,10 +164,8 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 				return nil, fmt.Errorf("failed to decode base64 image: %w", err)
 			}
 			imageData = decoded
-
 		} else {
-			// Case B: Handle Standard HTTP/HTTPS URL
-			resp, err := http.Get(imageURL)
+			resp, err := http.Get(primaryReference)
 			if err != nil {
 				return nil, fmt.Errorf("failed to download reference image: %w", err)
 			}
@@ -136,17 +181,11 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			}
 			imageData = data
 
-			// Use the Content-Type header from the response
 			mimeType = resp.Header.Get("Content-Type")
-
-			// Fallback/Correction if server sends bad headers
 			if mimeType == "" || mimeType == "application/octet-stream" {
-				ext := filepath.Ext(imageURL)
-				switch strings.ToLower(ext) {
+				switch strings.ToLower(filepath.Ext(primaryReference)) {
 				case ".jpg", ".jpeg":
 					mimeType = "image/jpeg"
-				case ".png":
-					mimeType = "image/png"
 				case ".webp":
 					mimeType = "image/webp"
 				default:
@@ -154,8 +193,7 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 				}
 			}
 
-			// Ensure filename has extension
-			base := filepath.Base(imageURL)
+			base := filepath.Base(primaryReference)
 			if base != "" && base != "." {
 				if idx := strings.Index(base, "?"); idx != -1 {
 					base = base[:idx]
@@ -164,13 +202,11 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			}
 		}
 
-		// Create the MIME Header manually to force the Content-Type.
-		// Standard writer.CreateFormFile does not set Content-Type, causing "unsupported mimetype" errors.
-		h := make(textproto.MIMEHeader)
-		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="input_reference"; filename="%s"`, filename))
-		h.Set("Content-Type", mimeType)
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="input_reference"; filename="%s"`, filename))
+		header.Set("Content-Type", mimeType)
 
-		part, err := writer.CreatePart(h)
+		part, err := writer.CreatePart(header)
 		if err != nil {
 			return nil, fmt.Errorf("create part: %w", err)
 		}
@@ -178,11 +214,12 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 			return nil, fmt.Errorf("write image data: %w", err)
 		}
 	}
-	// [PR FIX END]
 
-	writer.Close()
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("close multipart writer: %w", err)
+	}
 
-	endpoint := c.BaseURL + "/videos"
+	endpoint := joinURL(c.BaseURL, c.Endpoint)
 	req, err := http.NewRequest("POST", endpoint, body)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -221,7 +258,6 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 		Completed: result.Status == "completed",
 	}
 
-	// 优先使用video_url字段，兼容video.url嵌套结构
 	if result.VideoURL != "" {
 		videoResult.VideoURL = result.VideoURL
 	} else if result.Video.URL != "" {
@@ -232,7 +268,7 @@ func (c *OpenAISoraClient) GenerateVideo(imageURL, prompt string, opts ...VideoO
 }
 
 func (c *OpenAISoraClient) GetTaskStatus(taskID string) (*VideoResult, error) {
-	endpoint := c.BaseURL + "/videos/" + taskID
+	endpoint := joinURL(c.BaseURL, resolveTaskEndpoint(c.QueryEndpoint, taskID))
 	req, err := http.NewRequest("GET", endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -251,6 +287,10 @@ func (c *OpenAISoraClient) GetTaskStatus(taskID string) (*VideoResult, error) {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
+	}
+
 	var result OpenAISoraResponse
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("parse response: %w", err)
@@ -266,7 +306,6 @@ func (c *OpenAISoraClient) GetTaskStatus(taskID string) (*VideoResult, error) {
 		videoResult.Error = result.Error.Message
 	}
 
-	// 优先使用video_url字段，兼容video.url嵌套结构
 	if result.VideoURL != "" {
 		videoResult.VideoURL = result.VideoURL
 	} else if result.Video.URL != "" {

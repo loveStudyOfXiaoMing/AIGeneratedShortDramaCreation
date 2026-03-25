@@ -302,32 +302,7 @@ func (s *VideoMergeService) getVideoClient(provider string) (video.VideoClient, 
 		model = config.Model[0]
 	}
 
-	// 根据配置中的 provider 创建对应的客户端
-	var endpoint string
-	var queryEndpoint string
-
-	switch config.Provider {
-	case "runway":
-		return video.NewRunwayClient(config.BaseURL, config.APIKey, model), nil
-	case "pika":
-		return video.NewPikaClient(config.BaseURL, config.APIKey, model), nil
-	case "openai", "sora":
-		return video.NewOpenAISoraClient(config.BaseURL, config.APIKey, model), nil
-	case "minimax":
-		return video.NewMinimaxClient(config.BaseURL, config.APIKey, model), nil
-	case "chatfire":
-		endpoint = "/video/generations"
-		queryEndpoint = "/video/task/{taskId}"
-		return video.NewChatfireClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
-	case "doubao", "volces", "ark":
-		endpoint = "/contents/generations/tasks"
-		queryEndpoint = "/generations/tasks/{taskId}"
-		return video.NewVolcesArkClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
-	default:
-		endpoint = "/contents/generations/tasks"
-		queryEndpoint = "/generations/tasks/{taskId}"
-		return video.NewVolcesArkClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
-	}
+	return buildVideoClient(config, provider, model)
 }
 
 func (s *VideoMergeService) GetMerge(mergeID uint) (*models.VideoMerge, error) {
@@ -531,8 +506,9 @@ func (s *VideoMergeService) FinalizeEpisode(episodeID string, timelineData *Fina
 			return nil, fmt.Errorf("no scenes found for this episode")
 		}
 
+		storyboards := preferredStoryboardsForGeneration(episode.Storyboards)
 		order := 0
-		for _, scene := range episode.Storyboards {
+		for _, scene := range storyboards {
 			// 优先从素材库查找该分镜关联的视频
 			var videoURL string
 			var asset models.Asset

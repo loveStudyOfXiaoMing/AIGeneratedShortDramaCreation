@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type VideoClient interface {
@@ -42,6 +44,62 @@ type VideoOptions struct {
 }
 
 type VideoOption func(*VideoOptions)
+
+func buildDoubaoSafePrompt(prompt string, options *VideoOptions) string {
+	replacer := strings.NewReplacer(
+		"\r\n", "\n",
+		"\r", "\n",
+		"**", "",
+		"__", "",
+		"`", "",
+		"•", "",
+	)
+
+	cleaned := replacer.Replace(prompt)
+	lines := strings.Split(cleaned, "\n")
+	parts := make([]string, 0, len(lines))
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		line = strings.TrimLeft(line, "#*- ")
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		parts = append(parts, line)
+	}
+
+	cleaned = strings.Join(parts, " ")
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+
+	const maxPromptRunes = 650
+	if utf8.RuneCountInString(cleaned) > maxPromptRunes {
+		runes := []rune(cleaned)
+		cleaned = strings.TrimSpace(string(runes[:maxPromptRunes]))
+	}
+
+	suffix := make([]string, 0, 2)
+	if options.Duration > 0 {
+		suffix = append(suffix, fmt.Sprintf("视频时长约 %d 秒", options.Duration))
+	}
+	if options.AspectRatio != "" && options.AspectRatio != "adaptive" {
+		suffix = append(suffix, fmt.Sprintf("画面比例 %s", options.AspectRatio))
+	}
+
+	if len(suffix) > 0 {
+		if cleaned != "" && !strings.HasSuffix(cleaned, "。") && !strings.HasSuffix(cleaned, ".") {
+			cleaned += "。"
+		}
+		cleaned += strings.Join(suffix, "，") + "。"
+	}
+
+	return cleaned
+}
 
 func WithModel(model string) VideoOption {
 	return func(o *VideoOptions) {

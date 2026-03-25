@@ -28,20 +28,22 @@ func NewDramaService(db *gorm.DB, cfg *config.Config, log *logger.Logger) *Drama
 }
 
 type CreateDramaRequest struct {
-	Title       string `json:"title" binding:"required,min=1,max=100"`
-	Description string `json:"description"`
-	Genre       string `json:"genre"`
-	Style       string `json:"style"`
-	Tags        string `json:"tags"`
+	Title         string `json:"title" binding:"required,min=1,max=100"`
+	Description   string `json:"description"`
+	Genre         string `json:"genre"`
+	Style         string `json:"style"`
+	VideoLanguage string `json:"video_language"`
+	Tags          string `json:"tags"`
 }
 
 type UpdateDramaRequest struct {
-	Title       string `json:"title" binding:"omitempty,min=1,max=100"`
-	Description string `json:"description"`
-	Genre       string `json:"genre"`
-	Style       string `json:"style"`
-	Tags        string `json:"tags"`
-	Status      string `json:"status" binding:"omitempty,oneof=draft planning production completed archived"`
+	Title         string `json:"title" binding:"omitempty,min=1,max=100"`
+	Description   string `json:"description"`
+	Genre         string `json:"genre"`
+	Style         string `json:"style"`
+	VideoLanguage string `json:"video_language"`
+	Tags          string `json:"tags"`
+	Status        string `json:"status" binding:"omitempty,oneof=draft planning production completed archived"`
 }
 
 type DramaListQuery struct {
@@ -54,9 +56,10 @@ type DramaListQuery struct {
 
 func (s *DramaService) CreateDrama(req *CreateDramaRequest) (*models.Drama, error) {
 	drama := &models.Drama{
-		Title:  req.Title,
-		Status: "draft",
-		Style:  "ghibli", // 默认风格
+		Title:         req.Title,
+		Status:        "draft",
+		Style:         "ghibli", // 默认风格
+		VideoLanguage: "zh-CN",
 	}
 
 	if req.Description != "" {
@@ -67,6 +70,9 @@ func (s *DramaService) CreateDrama(req *CreateDramaRequest) (*models.Drama, erro
 	}
 	if req.Style != "" {
 		drama.Style = req.Style
+	}
+	if req.VideoLanguage != "" {
+		drama.VideoLanguage = req.VideoLanguage
 	}
 
 	if err := s.db.Create(drama).Error; err != nil {
@@ -278,6 +284,9 @@ func (s *DramaService) UpdateDrama(dramaID string, req *UpdateDramaRequest) (*mo
 	}
 	if req.Style != "" {
 		updates["style"] = req.Style
+	}
+	if req.VideoLanguage != "" {
+		updates["video_language"] = req.VideoLanguage
 	}
 	if req.Tags != "" {
 		updates["tags"] = req.Tags

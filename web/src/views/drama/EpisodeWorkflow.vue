@@ -623,17 +623,27 @@
                 </el-table-column>
                 <el-table-column
                   :label="$t('storyboard.table.operations')"
-                  width="100"
+                  width="170"
                   fixed="right"
                 >
                   <template #default="{ row, $index }">
-                    <el-button
-                      type="primary"
-                      size="small"
-                      @click="editShot(row, $index)"
-                    >
-                      {{ $t("common.edit") }}
-                    </el-button>
+                    <div class="shot-operation-buttons">
+                      <el-button
+                        type="primary"
+                        size="small"
+                        @click="editShot(row, $index)"
+                      >
+                        {{ $t("common.edit") }}
+                      </el-button>
+                      <el-button
+                        type="danger"
+                        size="small"
+                        plain
+                        @click="deleteShot(row, $index)"
+                      >
+                        {{ $t("common.delete") }}
+                      </el-button>
+                    </div>
                   </template>
                 </el-table-column>
               </el-table>
@@ -2101,6 +2111,38 @@ const editShot = (shot: any, index: number) => {
   shotEditDialogVisible.value = true;
 };
 
+const deleteShot = async (shot: any, index: number) => {
+  try {
+    await ElMessageBox.confirm(
+      `确认删除镜头 ${shot?.storyboard_number || index + 1} 吗？`,
+      $t("common.tip"),
+      {
+        type: "warning",
+      },
+    );
+
+    await dramaAPI.deleteStoryboard(Number(shot.id));
+
+    if (currentEpisode.value?.storyboards) {
+      currentEpisode.value.storyboards.splice(index, 1);
+      currentEpisode.value.storyboards = currentEpisode.value.storyboards.map(
+        (item: any, orderIndex: number) => ({
+          ...item,
+          storyboard_number: item.storyboard_number || orderIndex + 1,
+        }),
+      );
+    }
+
+    ElMessage.success("镜头已删除");
+    await loadDramaData();
+  } catch (error: any) {
+    if (error === "cancel" || error === "close") {
+      return;
+    }
+    ElMessage.error(error.message || "删除失败");
+  }
+};
+
 const saveShotEdit = async () => {
   if (!editingShot.value) return;
 
@@ -2492,6 +2534,12 @@ onMounted(() => {
   height: 70px;
   background: var(--bg-card);
   overflow: hidden;
+}
+
+.shot-operation-buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 /* Header styles matching PageHeader component */

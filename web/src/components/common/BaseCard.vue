@@ -1,72 +1,65 @@
 <template>
-  <!-- Base Card Component - Reusable card with modern design -->
-  <!-- 基础卡片组件 - 现代设计的可复用卡片 -->
-  <div 
+  <section
     :class="[
       'base-card',
       `variant-${variant}`,
-      { 'is-hoverable': hoverable, 'is-clickable': clickable }
+      { 'is-hoverable': hoverable, 'is-clickable': clickable, 'has-header': $slots.header || title }
     ]"
-    @click="clickable ? $emit('click') : undefined"
     :tabindex="clickable ? 0 : undefined"
+    @click="clickable ? $emit('click') : undefined"
     @keydown.enter="clickable ? $emit('click') : undefined"
   >
-    <!-- Card Header / 卡片头部 -->
-    <div v-if="$slots.header || title" class="card-header">
+    <header v-if="$slots.header || title" class="card-header">
       <slot name="header">
-        <div class="header-content">
+        <div class="header-main">
           <div v-if="icon" class="header-icon">
-            <el-icon :size="iconSize" :color="iconColor">
+            <el-icon :size="iconSize">
               <component :is="icon" />
             </el-icon>
           </div>
-          <div class="header-text">
+          <div class="header-copy">
             <h3 class="card-title">{{ title }}</h3>
             <p v-if="subtitle" class="card-subtitle">{{ subtitle }}</p>
           </div>
         </div>
         <div v-if="$slots.headerActions" class="header-actions">
-          <slot name="headerActions"></slot>
+          <slot name="headerActions" />
         </div>
       </slot>
-    </div>
+    </header>
 
-    <!-- Card Body / 卡片内容 -->
     <div :class="['card-body', { 'no-padding': noPadding }]">
-      <slot></slot>
+      <slot />
     </div>
 
-    <!-- Card Footer / 卡片底部 -->
-    <div v-if="$slots.footer" class="card-footer">
-      <slot name="footer"></slot>
-    </div>
-  </div>
+    <footer v-if="$slots.footer" class="card-footer">
+      <slot name="footer" />
+    </footer>
+  </section>
 </template>
 
 <script setup lang="ts">
 import type { Component } from 'vue'
 
-/**
- * BaseCard - Reusable card component with modern design
- * 基础卡片组件 - 现代设计的可复用卡片
- */
-withDefaults(defineProps<{
-  title?: string
-  subtitle?: string
-  icon?: Component
-  iconSize?: number
-  iconColor?: string
-  variant?: 'default' | 'elevated' | 'outlined' | 'ghost'
-  hoverable?: boolean
-  clickable?: boolean
-  noPadding?: boolean
-}>(), {
-  variant: 'default',
-  iconSize: 20,
-  hoverable: false,
-  clickable: false,
-  noPadding: false
-})
+withDefaults(
+  defineProps<{
+    title?: string
+    subtitle?: string
+    icon?: Component
+    iconSize?: number
+    variant?: 'default' | 'elevated' | 'outlined' | 'ghost'
+    hoverable?: boolean
+    clickable?: boolean
+    noPadding?: boolean
+  }>(),
+  {
+    iconSize: 18,
+    variant: 'default',
+    hoverable: false,
+    clickable: false,
+    noPadding: false
+  }
+)
 
 defineEmits<{
   click: []
@@ -74,137 +67,145 @@ defineEmits<{
 </script>
 
 <style scoped>
-/* Card Container / 卡片容器 */
 .base-card {
+  position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--bg-card);
-  border-radius: var(--radius-xl);
-  transition: all var(--transition-normal);
   overflow: hidden;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-primary);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.028), transparent 30%),
+    var(--bg-card);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    background-color var(--transition-fast);
 }
 
-/* Variants / 变体样式 */
-.variant-default {
-  border: 1px solid var(--border-primary);
-  box-shadow: var(--shadow-card);
+.base-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 22%);
+  opacity: 0.7;
 }
 
 .variant-elevated {
-  border: none;
-  box-shadow: var(--shadow-md);
+  border-color: transparent;
+  box-shadow: var(--shadow-lg);
 }
 
 .variant-outlined {
-  border: 1px solid var(--border-primary);
+  background: transparent;
   box-shadow: none;
 }
 
 .variant-ghost {
+  border-color: transparent;
   background: transparent;
-  border: none;
   box-shadow: none;
 }
 
-/* Hover & Clickable States / 悬停和可点击状态 */
-.is-hoverable:hover {
-  box-shadow: var(--shadow-card-hover);
+.is-hoverable:hover,
+.is-clickable:hover {
+  transform: translateY(-2px);
   border-color: var(--border-secondary);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .is-clickable {
   cursor: pointer;
 }
 
-.is-clickable:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-glow);
-}
-
 .is-clickable:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-.is-clickable:active {
-  transform: scale(0.995);
+.card-header,
+.card-body,
+.card-footer {
+  position: relative;
+  z-index: 1;
 }
 
-/* Card Header / 卡片头部 */
 .card-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--border-primary);
+  gap: 16px;
+  padding: 20px 22px 0;
 }
 
-.header-content {
+.header-main {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
 }
 
 .header-icon {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-primary);
   background: var(--accent-light);
-  border-radius: var(--radius-lg);
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
-.header-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
+.header-copy {
+  min-width: 0;
 }
 
 .card-title {
   margin: 0;
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   color: var(--text-primary);
-  letter-spacing: -0.01em;
 }
 
 .card-subtitle {
-  margin: 0;
-  font-size: 0.8125rem;
+  margin: 6px 0 0;
   color: var(--text-muted);
+  line-height: 1.6;
+  font-size: 0.84rem;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
 }
 
-/* Card Body / 卡片内容 */
 .card-body {
-  padding: var(--space-5);
   flex: 1;
+  padding: 22px;
+}
+
+.has-header .card-body {
+  padding-top: 18px;
 }
 
 .card-body.no-padding {
   padding: 0;
 }
 
-/* Card Footer / 卡片底部 */
 .card-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  gap: 10px;
+  padding: 16px 22px 20px;
   border-top: 1px solid var(--border-primary);
-  background: var(--bg-secondary);
-}
-
-/* Dark mode adjustments / 深色模式调整 */
-.dark .card-footer {
-  background: var(--bg-secondary);
 }
 </style>

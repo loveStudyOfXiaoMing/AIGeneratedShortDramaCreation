@@ -12,12 +12,22 @@ func (h *CharacterLibraryHandler) GenerateCharacterImage(c *gin.Context) {
 
 	// 获取请求体中的model和style参数
 	var req struct {
-		Model string `json:"model"`
-		Style string `json:"style"`
+		Model     string `json:"model"`
+		Style     string `json:"style"`
+		FrameType string `json:"frame_type"`
 	}
 	c.ShouldBindJSON(&req)
 
-	imageGen, err := h.libraryService.GenerateCharacterImage(characterID, h.imageService, req.Model, req.Style)
+	var (
+		imageGen interface{}
+		err      error
+	)
+
+	if req.FrameType != "" {
+		imageGen, err = h.libraryService.GenerateSingleCharacterImage(characterID, req.FrameType, h.imageService, req.Model, req.Style)
+	} else {
+		imageGen, err = h.libraryService.GenerateCharacterImage(characterID, h.imageService, req.Model, req.Style)
+	}
 	if err != nil {
 		if err.Error() == "character not found" {
 			response.NotFound(c, "角色不存在")

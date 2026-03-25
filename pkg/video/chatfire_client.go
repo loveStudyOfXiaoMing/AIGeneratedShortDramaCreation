@@ -147,14 +147,8 @@ func (c *ChatfireClient) GenerateVideo(imageURL, prompt string, opts ...VideoOpt
 			Model: model,
 		}
 
-		// 构建prompt文本（包含duration和ratio参数）
-		promptText := prompt
-		if options.AspectRatio != "" {
-			promptText += fmt.Sprintf("  --ratio %s", options.AspectRatio)
-		}
-		if options.Duration > 0 {
-			promptText += fmt.Sprintf("  --dur %d", options.Duration)
-		}
+		// Doubao/Seedance 的 content.text 对格式更严格，使用精简自然语言提示词。
+		promptText := buildDoubaoSafePrompt(prompt, options)
 
 		// 添加文本内容
 		reqBody.Content = append(reqBody.Content, struct {

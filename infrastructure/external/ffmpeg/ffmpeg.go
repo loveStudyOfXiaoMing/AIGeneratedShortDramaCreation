@@ -630,7 +630,8 @@ func (f *FFmpeg) mergeWithXfade(inputPaths []string, clips []VideoClip, outputPa
 func (f *FFmpeg) mapTransitionType(transType string) string {
 	// 将前端传入的转场类型映射为FFmpeg xfade支持的类型
 	// FFmpeg xfade支持的完整转场列表: https://ffmpeg.org/ffmpeg-filters.html#xfade
-	switch strings.ToLower(transType) {
+	normalized := strings.ToLower(strings.TrimSpace(transType))
+	switch normalized {
 	// 淡入淡出类
 	case "fade", "fadein", "fadeout":
 		return "fade"
@@ -686,6 +687,18 @@ func (f *FFmpeg) mapTransitionType(transType string) string {
 		return "pixelize"
 
 	default:
+		if normalized != "" && len(normalized) <= 32 {
+			valid := true
+			for _, ch := range normalized {
+				if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '_' {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				return normalized
+			}
+		}
 		return "fade" // 默认淡入淡出
 	}
 }

@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/drama-generator/backend/domain/models"
 	"github.com/drama-generator/backend/pkg/ai"
@@ -58,55 +59,70 @@ type TestConnectionRequest struct {
 	Endpoint string            `json:"endpoint"`
 }
 
+func defaultAIEndpoints(serviceType string, provider string) (string, string) {
+	switch provider {
+	case "gemini", "google":
+		if serviceType == "text" || serviceType == "image" {
+			return "/v1beta/models/{model}:generateContent", ""
+		}
+	case "openai", "openclaw":
+		if serviceType == "text" {
+			return "/chat/completions", ""
+		}
+		if serviceType == "image" {
+			return "/images/generations", ""
+		}
+		if serviceType == "video" {
+			return "/videos", "/videos/{taskId}"
+		}
+	case "chatfire":
+		if serviceType == "text" {
+			return "/chat/completions", ""
+		}
+		if serviceType == "image" {
+			return "/images/generations", ""
+		}
+		if serviceType == "video" {
+			return "/video/generations", "/video/task/{taskId}"
+		}
+	case "doubao", "volcengine", "volces":
+		if serviceType == "video" {
+			return "/contents/generations/tasks", "/contents/generations/tasks/{taskId}"
+		}
+	case "minimax":
+		if serviceType == "video" {
+			return "/video_generation", "/query/video_generation?task_id={taskId}"
+		}
+	case "custom_relay":
+		if serviceType == "text" {
+			return "/chat/completions", ""
+		}
+		if serviceType == "image" {
+			return "/images/generations", ""
+		}
+		if serviceType == "video" {
+			return "/video/generations", "/video/task/{taskId}"
+		}
+	}
+
+	if serviceType == "image" {
+		return "/images/generations", ""
+	}
+	if serviceType == "video" {
+		return "/videos", "/videos/{taskId}"
+	}
+	return "/chat/completions", ""
+}
+
 func (s *AIService) CreateConfig(req *CreateAIConfigRequest) (*models.AIServiceConfig, error) {
-	// 根据 provider 和 service_type 自动设置 endpoint
 	endpoint := req.Endpoint
 	queryEndpoint := req.QueryEndpoint
 
 	if endpoint == "" {
-		switch req.Provider {
-		case "gemini", "google":
-			if req.ServiceType == "text" {
-				endpoint = "/v1beta/models/{model}:generateContent"
-			} else if req.ServiceType == "image" {
-				endpoint = "/v1beta/models/{model}:generateContent"
-			}
-		case "openai":
-			if req.ServiceType == "text" {
-				endpoint = "/chat/completions"
-			} else if req.ServiceType == "image" {
-				endpoint = "/images/generations"
-			} else if req.ServiceType == "video" {
-				endpoint = "/videos"
-				if queryEndpoint == "" {
-					queryEndpoint = "/videos/{taskId}"
-				}
-			}
-		case "chatfire":
-			if req.ServiceType == "text" {
-				endpoint = "/chat/completions"
-			} else if req.ServiceType == "image" {
-				endpoint = "/images/generations"
-			} else if req.ServiceType == "video" {
-				endpoint = "/video/generations"
-				if queryEndpoint == "" {
-					queryEndpoint = "/video/task/{taskId}"
-				}
-			}
-		case "doubao", "volcengine", "volces":
-			if req.ServiceType == "video" {
-				endpoint = "/contents/generations/tasks"
-				if queryEndpoint == "" {
-					queryEndpoint = "/generations/tasks/{taskId}"
-				}
-			}
-		default:
-			// 默认使用 OpenAI 格式
-			if req.ServiceType == "text" {
-				endpoint = "/chat/completions"
-			} else if req.ServiceType == "image" {
-				endpoint = "/images/generations"
-			}
+		defaultEndpoint, defaultQueryEndpoint := defaultAIEndpoints(req.ServiceType, req.Provider)
+		endpoint = defaultEndpoint
+		if queryEndpoint == "" {
+			queryEndpoint = defaultQueryEndpoint
 		}
 	}
 
@@ -174,8 +190,6 @@ func (s *AIService) UpdateConfig(configID uint, req *UpdateAIConfigRequest) (*mo
 
 	tx := s.db.Begin()
 
-	// 不再需要is_default独占逻辑
-
 	updates := make(map[string]interface{})
 	if req.Name != "" {
 		updates["name"] = req.Name
@@ -196,40 +210,16 @@ func (s *AIService) UpdateConfig(configID uint, req *UpdateAIConfigRequest) (*mo
 		updates["priority"] = *req.Priority
 	}
 
-	// 如果提供了 provider，根据 provider 和 service_type 自动设置 endpoint
 	if req.Provider != "" && req.Endpoint == "" {
-		provider := req.Provider
-		serviceType := config.ServiceType
-
-		switch provider {
-		case "gemini", "google":
-			if serviceType == "text" || serviceType == "image" {
-				updates["endpoint"] = "/v1beta/models/{model}:generateContent"
-			}
-		case "openai":
-			if serviceType == "text" {
-				updates["endpoint"] = "/chat/completions"
-			} else if serviceType == "image" {
-				updates["endpoint"] = "/images/generations"
-			} else if serviceType == "video" {
-				updates["endpoint"] = "/videos"
-				updates["query_endpoint"] = "/videos/{taskId}"
-			}
-		case "chatfire":
-			if serviceType == "text" {
-				updates["endpoint"] = "/chat/completions"
-			} else if serviceType == "image" {
-				updates["endpoint"] = "/images/generations"
-			} else if serviceType == "video" {
-				updates["endpoint"] = "/video/generations"
-				updates["query_endpoint"] = "/video/task/{taskId}"
-			}
+		endpoint, queryEndpoint := defaultAIEndpoints(config.ServiceType, req.Provider)
+		updates["endpoint"] = endpoint
+		if req.QueryEndpoint == "" {
+			updates["query_endpoint"] = queryEndpoint
 		}
 	} else if req.Endpoint != "" {
 		updates["endpoint"] = req.Endpoint
 	}
 
-	// 允许清空query_endpoint，所以不检查是否为空
 	updates["query_endpoint"] = req.QueryEndpoint
 	if req.Settings != "" {
 		updates["settings"] = req.Settings
@@ -270,25 +260,21 @@ func (s *AIService) DeleteConfig(configID uint) error {
 func (s *AIService) TestConnection(req *TestConnectionRequest) error {
 	s.log.Infow("TestConnection called", "baseURL", req.BaseURL, "provider", req.Provider, "endpoint", req.Endpoint, "modelCount", len(req.Model))
 
-	// 使用第一个模型进行测试
 	model := ""
 	if len(req.Model) > 0 {
 		model = req.Model[0]
 	}
 	s.log.Infow("Using model for test", "model", model, "provider", req.Provider)
 
-	// 根据 provider 参数选择客户端
 	var client ai.AIClient
 	var endpoint string
 
 	switch req.Provider {
 	case "gemini", "google":
-		// Gemini
 		s.log.Infow("Using Gemini client", "baseURL", req.BaseURL)
 		endpoint = "/v1beta/models/{model}:generateContent"
 		client = ai.NewGeminiClient(req.BaseURL, req.APIKey, model, endpoint)
-	case "openai", "chatfire":
-		// OpenAI 格式（包括 chatfire 等）
+	case "openai", "chatfire", "openclaw", "custom_relay":
 		s.log.Infow("Using OpenAI-compatible client", "baseURL", req.BaseURL, "provider", req.Provider)
 		endpoint = req.Endpoint
 		if endpoint == "" {
@@ -296,7 +282,6 @@ func (s *AIService) TestConnection(req *TestConnectionRequest) error {
 		}
 		client = ai.NewOpenAIClient(req.BaseURL, req.APIKey, model, endpoint)
 	default:
-		// 默认使用 OpenAI 格式
 		s.log.Infow("Using default OpenAI-compatible client", "baseURL", req.BaseURL)
 		endpoint = req.Endpoint
 		if endpoint == "" {
@@ -317,7 +302,6 @@ func (s *AIService) TestConnection(req *TestConnectionRequest) error {
 
 func (s *AIService) GetDefaultConfig(serviceType string) (*models.AIServiceConfig, error) {
 	var config models.AIServiceConfig
-	// 按优先级降序获取第一个激活的配置
 	err := s.db.Where("service_type = ? AND is_active = ?", serviceType, true).
 		Order("priority DESC, created_at DESC").
 		First(&config).Error
@@ -332,7 +316,65 @@ func (s *AIService) GetDefaultConfig(serviceType string) (*models.AIServiceConfi
 	return &config, nil
 }
 
-// GetConfigForModel 根据服务类型和模型名称获取优先级最高的激活配置
+func normalizeAIProvider(provider string) string {
+	return strings.ToLower(strings.TrimSpace(provider))
+}
+
+func configSupportsModel(config *models.AIServiceConfig, modelName string) bool {
+	if config == nil || modelName == "" {
+		return false
+	}
+
+	for _, model := range config.Model {
+		if model == modelName {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *AIService) GetPreferredConfig(serviceType string, provider string, modelName string) (*models.AIServiceConfig, error) {
+	var configs []models.AIServiceConfig
+	err := s.db.Where("service_type = ? AND is_active = ?", serviceType, true).
+		Order("priority DESC, created_at DESC").
+		Find(&configs).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(configs) == 0 {
+		return nil, errors.New("no active config found")
+	}
+
+	normalizedProvider := normalizeAIProvider(provider)
+
+	if normalizedProvider != "" && modelName != "" {
+		for _, config := range configs {
+			if normalizeAIProvider(config.Provider) == normalizedProvider && configSupportsModel(&config, modelName) {
+				return &config, nil
+			}
+		}
+	}
+
+	if normalizedProvider != "" {
+		for _, config := range configs {
+			if normalizeAIProvider(config.Provider) == normalizedProvider {
+				return &config, nil
+			}
+		}
+	}
+
+	if modelName != "" {
+		for _, config := range configs {
+			if configSupportsModel(&config, modelName) {
+				return &config, nil
+			}
+		}
+	}
+
+	return &configs[0], nil
+}
+
 func (s *AIService) GetConfigForModel(serviceType string, modelName string) (*models.AIServiceConfig, error) {
 	var configs []models.AIServiceConfig
 	err := s.db.Where("service_type = ? AND is_active = ?", serviceType, true).
@@ -343,7 +385,6 @@ func (s *AIService) GetConfigForModel(serviceType string, modelName string) (*mo
 		return nil, err
 	}
 
-	// 查找包含指定模型的配置
 	for _, config := range configs {
 		for _, model := range config.Model {
 			if model == modelName {
@@ -361,57 +402,39 @@ func (s *AIService) GetAIClient(serviceType string) (ai.AIClient, error) {
 		return nil, err
 	}
 
-	// 使用第一个模型
 	model := ""
 	if len(config.Model) > 0 {
 		model = config.Model[0]
 	}
 
-	// 使用数据库配置中的 endpoint，如果为空则根据 provider 设置默认值
 	endpoint := config.Endpoint
 	if endpoint == "" {
-		switch config.Provider {
-		case "gemini", "google":
-			endpoint = "/v1beta/models/{model}:generateContent"
-		default:
-			endpoint = "/chat/completions"
-		}
+		endpoint, _ = defaultAIEndpoints(serviceType, config.Provider)
 	}
 
-	// 根据 provider 创建对应的客户端
 	switch config.Provider {
 	case "gemini", "google":
 		return ai.NewGeminiClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	default:
-		// openai, chatfire 等其他厂商都使用 OpenAI 格式
 		return ai.NewOpenAIClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	}
 }
 
-// GetAIClientForModel 根据服务类型和模型名称获取对应的AI客户端
 func (s *AIService) GetAIClientForModel(serviceType string, modelName string) (ai.AIClient, error) {
 	config, err := s.GetConfigForModel(serviceType, modelName)
 	if err != nil {
 		return nil, err
 	}
 
-	// 使用数据库配置中的 endpoint，如果为空则根据 provider 设置默认值
 	endpoint := config.Endpoint
 	if endpoint == "" {
-		switch config.Provider {
-		case "gemini", "google":
-			endpoint = "/v1beta/models/{model}:generateContent"
-		default:
-			endpoint = "/chat/completions"
-		}
+		endpoint, _ = defaultAIEndpoints(serviceType, config.Provider)
 	}
 
-	// 根据 provider 创建对应的客户端
 	switch config.Provider {
 	case "gemini", "google":
 		return ai.NewGeminiClient(config.BaseURL, config.APIKey, modelName, endpoint), nil
 	default:
-		// openai, chatfire 等其他厂商都使用 OpenAI 格式
 		return ai.NewOpenAIClient(config.BaseURL, config.APIKey, modelName, endpoint), nil
 	}
 }

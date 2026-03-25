@@ -1,35 +1,51 @@
 <template>
   <el-dialog
     v-model="visible"
-    :title="$t('aiConfig.title')"
-    width="900px"
+    width="1080px"
     :close-on-click-modal="false"
     destroy-on-close
     class="ai-config-dialog"
   >
-    <!-- Dialog Header Actions -->
     <template #header>
       <div class="dialog-header">
-        <span class="dialog-title">{{ $t("aiConfig.title") }}</span>
+        <div>
+          <p class="eyebrow">AI CONTROL CENTER</p>
+          <h2 class="dialog-title">{{ $t('aiConfig.title') }}</h2>
+          <p class="dialog-subtitle">在一个面板里管理直连模型、OpenClaw 和自定义中转站的完整路由配置。</p>
+        </div>
         <div class="header-actions">
-          <el-button type="success" size="small" @click="showQuickSetupDialog">
+          <el-button class="soft-btn" @click="showQuickSetupDialog">
             <el-icon><MagicStick /></el-icon>
-            <span>一键配置火宝</span>
+            <span>Quick Setup</span>
           </el-button>
-          <el-button type="primary" size="small" @click="showCreateDialog">
+          <el-button type="primary" @click="showCreateDialog">
             <el-icon><Plus /></el-icon>
-            <span>{{ $t("aiConfig.addConfig") }}</span>
+            <span>{{ $t('aiConfig.addConfig') }}</span>
           </el-button>
         </div>
       </div>
     </template>
 
-    <!-- Tabs -->
-    <el-tabs
-      v-model="activeTab"
-      @tab-change="handleTabChange"
-      class="config-tabs"
-    >
+    <div class="overview-grid">
+      <div class="overview-card">
+        <span class="overview-label">Text</span>
+        <strong>{{ countByType('text') }}</strong>
+      </div>
+      <div class="overview-card">
+        <span class="overview-label">Image</span>
+        <strong>{{ countByType('image') }}</strong>
+      </div>
+      <div class="overview-card">
+        <span class="overview-label">Video</span>
+        <strong>{{ countByType('video') }}</strong>
+      </div>
+      <div class="overview-card overview-accent">
+        <span class="overview-label">Relay</span>
+        <strong>{{ relayCount }}</strong>
+      </div>
+    </div>
+
+    <el-tabs v-model="activeTab" @tab-change="handleTabChange" class="config-tabs">
       <el-tab-pane :label="$t('aiConfig.tabs.text')" name="text">
         <ConfigList
           :configs="configs"
@@ -65,26 +81,19 @@
       </el-tab-pane>
     </el-tabs>
 
-    <!-- Quick Setup Dialog -->
     <el-dialog
       v-model="quickSetupVisible"
-      title="一键配置"
-      width="500px"
+      title="Quick Setup"
+      width="520px"
       :close-on-click-modal="false"
       append-to-body
     >
       <div class="quick-setup-info">
-        <p>将自动创建以下配置：</p>
+        <p>This creates one ChatFire configuration for text, image, and video.</p>
         <ul>
-          <li>
-            <strong>文本服务</strong>: {{ providerConfigs.text[1].models[0] }}
-          </li>
-          <li>
-            <strong>图片服务</strong>: {{ providerConfigs.image[1].models[0] }}
-          </li>
-          <li>
-            <strong>视频服务</strong>: {{ providerConfigs.video[1].models[0] }}
-          </li>
+          <li>Text: {{ getPresetModel('text', 'chatfire') }}</li>
+          <li>Image: {{ getPresetModel('image', 'chatfire') }}</li>
+          <li>Video: {{ getPresetModel('video', 'chatfire') }}</li>
         </ul>
         <p class="quick-setup-tip">Base URL: https://api.chatfire.site/v1</p>
       </div>
@@ -94,82 +103,58 @@
             v-model="quickSetupApiKey"
             type="password"
             show-password
-            placeholder="请输入 ChatFire API Key"
+            placeholder="Enter ChatFire API key"
           />
         </el-form-item>
       </el-form>
       <template #footer>
         <div class="quick-setup-footer">
-          <a
-            href="https://api.chatfire.site/login?inviteCode=C4453345"
-            target="_blank"
-            class="register-link"
-          >
-            没有 API Key？点击注册
+          <a href="https://api.chatfire.site/login?inviteCode=C4453345" target="_blank" class="register-link">
+            Need a ChatFire key?
           </a>
           <div class="footer-buttons">
-            <el-button @click="quickSetupVisible = false">取消</el-button>
-            <el-button
-              type="primary"
-              @click="handleQuickSetup"
-              :loading="quickSetupLoading"
-            >
-              确认配置
+            <el-button @click="quickSetupVisible = false">Cancel</el-button>
+            <el-button type="primary" @click="handleQuickSetup" :loading="quickSetupLoading">
+              Create presets
             </el-button>
           </div>
         </div>
       </template>
     </el-dialog>
 
-    <!-- Edit/Create Sub-Dialog -->
     <el-dialog
       v-model="editDialogVisible"
       :title="isEdit ? $t('aiConfig.editConfig') : $t('aiConfig.addConfig')"
-      width="600px"
+      width="720px"
       :close-on-click-modal="false"
       append-to-body
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item :label="$t('aiConfig.form.name')" prop="name">
-          <el-input
-            v-model="form.name"
-            :placeholder="$t('aiConfig.form.namePlaceholder')"
-          />
-        </el-form-item>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="116px" class="config-form">
+        <div class="form-grid">
+          <el-form-item :label="$t('aiConfig.form.name')" prop="name">
+            <el-input v-model="form.name" :placeholder="$t('aiConfig.form.namePlaceholder')" />
+          </el-form-item>
+
+          <el-form-item :label="$t('aiConfig.form.priority')" prop="priority">
+            <el-input-number v-model="form.priority" :min="0" :max="100" :step="1" style="width: 100%" />
+          </el-form-item>
+        </div>
 
         <el-form-item :label="$t('aiConfig.form.provider')" prop="provider">
-          <el-select
-            v-model="form.provider"
-            :placeholder="$t('aiConfig.form.providerPlaceholder')"
-            @change="handleProviderChange"
-            style="width: 100%"
-          >
+          <el-select v-model="form.provider" @change="handleProviderChange" style="width: 100%">
             <el-option
               v-for="provider in availableProviders"
               :key="provider.id"
               :label="provider.name"
               :value="provider.id"
-              :disabled="provider.disabled"
             />
           </el-select>
-          <div class="form-tip">{{ $t("aiConfig.form.providerTip") }}</div>
-        </el-form-item>
-
-        <el-form-item :label="$t('aiConfig.form.priority')" prop="priority">
-          <el-input-number
-            v-model="form.priority"
-            :min="0"
-            :max="100"
-            :step="1"
-            style="width: 100%"
-          />
-          <div class="form-tip">{{ $t("aiConfig.form.priorityTip") }}</div>
+          <div class="form-tip">{{ providerDescription }}</div>
         </el-form-item>
 
         <el-form-item :label="$t('aiConfig.form.model')" prop="model">
           <el-select
             v-model="form.model"
-            :placeholder="$t('aiConfig.form.modelPlaceholder')"
             multiple
             filterable
             allow-create
@@ -178,37 +163,41 @@
             collapse-tags-tooltip
             style="width: 100%"
           >
-            <el-option
-              v-for="model in availableModels"
-              :key="model"
-              :label="model"
-              :value="model"
-            />
+            <el-option v-for="model in availableModels" :key="model" :label="model" :value="model" />
           </el-select>
-          <div class="form-tip">{{ $t("aiConfig.form.modelTip") }}</div>
+          <div class="form-tip">Leave the preset list or type your own model name for OpenClaw / custom relay.</div>
         </el-form-item>
 
-        <el-form-item :label="$t('aiConfig.form.baseUrl')" prop="base_url">
-          <el-input
-            v-model="form.base_url"
-            :placeholder="$t('aiConfig.form.baseUrlPlaceholder')"
-          />
-          <div class="form-tip">
-            {{ $t("aiConfig.form.baseUrlTip") }}
-            <br />
-            {{ $t("aiConfig.form.fullEndpoint") }}: {{ fullEndpointExample }}
-          </div>
-        </el-form-item>
+        <div class="form-grid">
+          <el-form-item :label="$t('aiConfig.form.baseUrl')" prop="base_url">
+            <el-input v-model="form.base_url" placeholder="https://your-relay.example/v1" />
+          </el-form-item>
 
-        <el-form-item :label="$t('aiConfig.form.apiKey')" prop="api_key">
-          <el-input
-            v-model="form.api_key"
-            type="password"
-            show-password
-            :placeholder="$t('aiConfig.form.apiKeyPlaceholder')"
-          />
-          <div class="form-tip">{{ $t("aiConfig.form.apiKeyTip") }}</div>
-        </el-form-item>
+          <el-form-item :label="$t('aiConfig.form.apiKey')" prop="api_key">
+            <el-input v-model="form.api_key" type="password" show-password placeholder="sk-..." />
+          </el-form-item>
+        </div>
+
+        <div class="form-grid">
+          <el-form-item label="Endpoint" prop="endpoint">
+            <el-input v-model="form.endpoint" placeholder="/chat/completions" />
+          </el-form-item>
+
+          <el-form-item label="Query Endpoint" prop="query_endpoint">
+            <el-input
+              v-model="form.query_endpoint"
+              :placeholder="form.service_type === 'video' ? '/videos/{taskId}' : 'Optional'"
+            />
+          </el-form-item>
+        </div>
+
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          class="endpoint-alert"
+          :title="`Resolved request path: ${fullEndpointExample}`"
+        />
 
         <el-form-item v-if="isEdit" :label="$t('aiConfig.form.isActive')">
           <el-switch v-model="form.is_active" />
@@ -217,29 +206,14 @@
 
       <template #footer>
         <div class="quick-setup-footer">
-          <a
-            href="https://api.chatfire.site/login?inviteCode=C4453345"
-            target="_blank"
-            class="register-link"
-          >
-            没有 API Key？点击注册
-          </a>
+          <span class="register-link">{{ providerDescription }}</span>
           <div class="footer-buttons">
-            <el-button @click="editDialogVisible = false">{{
-              $t("common.cancel")
-            }}</el-button>
-            <el-button
-              v-if="form.service_type === 'text'"
-              @click="testConnection"
-              :loading="testing"
-              >{{ $t("aiConfig.actions.test") }}</el-button
-            >
-            <el-button
-              type="primary"
-              @click="handleSubmit"
-              :loading="submitting"
-            >
-              {{ isEdit ? $t("common.save") : $t("common.create") }}
+            <el-button @click="editDialogVisible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button v-if="form.service_type === 'text'" @click="testConnection" :loading="testing">
+              {{ $t('aiConfig.actions.test') }}
+            </el-button>
+            <el-button type="primary" @click="handleSubmit" :loading="submitting">
+              {{ isEdit ? $t('common.save') : $t('common.create') }}
             </el-button>
           </div>
         </div>
@@ -249,377 +223,273 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from "vue";
-import {
-  ElMessage,
-  ElMessageBox,
-  type FormInstance,
-  type FormRules,
-} from "element-plus";
-import { Plus, MagicStick } from "@element-plus/icons-vue";
-import { aiAPI } from "@/api/ai";
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { MagicStick, Plus } from '@element-plus/icons-vue'
+import { aiAPI } from '@/api/ai'
+import ConfigList from '@/views/settings/components/ConfigList.vue'
 import type {
   AIServiceConfig,
   AIServiceType,
   CreateAIConfigRequest,
-  UpdateAIConfigRequest,
-} from "@/types/ai";
-import ConfigList from "@/views/settings/components/ConfigList.vue";
+  UpdateAIConfigRequest
+} from '@/types/ai'
+import {
+  buildConfigName,
+  getProviderBaseUrl,
+  getProviderConfig,
+  getProviderConfigs,
+  getProviderEndpoint,
+  getProviderModels,
+  getProviderQueryEndpoint
+} from '@/utils/aiProviders'
 
 const props = defineProps<{
-  modelValue: boolean;
-}>();
+  modelValue: boolean
+}>()
 
 const emit = defineEmits<{
-  "update:modelValue": [value: boolean];
-  "config-updated": [];
-}>();
+  'update:modelValue': [value: boolean]
+  'config-updated': []
+}>()
 
 const visible = computed({
   get: () => props.modelValue,
-  set: (val) => emit("update:modelValue", val),
-});
+  set: (val) => emit('update:modelValue', val)
+})
 
-const activeTab = ref<AIServiceType>("text");
-const loading = ref(false);
-const configs = ref<AIServiceConfig[]>([]);
-const editDialogVisible = ref(false);
-const isEdit = ref(false);
-const editingId = ref<number>();
-const formRef = ref<FormInstance>();
-const submitting = ref(false);
-const testing = ref(false);
-const quickSetupVisible = ref(false);
-const quickSetupApiKey = ref("");
-const quickSetupLoading = ref(false);
+const activeTab = ref<AIServiceType>('text')
+const loading = ref(false)
+const configs = ref<AIServiceConfig[]>([])
+const editDialogVisible = ref(false)
+const quickSetupVisible = ref(false)
+const quickSetupApiKey = ref('')
+const quickSetupLoading = ref(false)
+const isEdit = ref(false)
+const editingId = ref<number>()
+const formRef = ref<FormInstance>()
+const submitting = ref(false)
+const testing = ref(false)
 
 const form = reactive<
-  CreateAIConfigRequest & { is_active?: boolean; provider?: string }
+  CreateAIConfigRequest & { is_active?: boolean; provider?: string; endpoint?: string; query_endpoint?: string }
 >({
-  service_type: "text",
-  provider: "",
-  name: "",
-  base_url: "",
-  api_key: "",
+  service_type: 'text',
+  provider: 'chatfire',
+  name: '',
+  base_url: '',
+  api_key: '',
   model: [],
+  endpoint: '',
+  query_endpoint: '',
   priority: 0,
-  is_active: true,
-});
-
-// Provider configs
-interface ProviderConfig {
-  id: string;
-  name: string;
-  models: string[];
-  disabled?: boolean;
-}
-
-const providerConfigs: Record<AIServiceType, ProviderConfig[]> = {
-  text: [
-    {
-      id: "openai",
-      name: "OpenAI",
-      models: ["gpt-5.2", "gemini-3-flash-preview"],
-    },
-    {
-      id: "chatfire",
-      name: "Chatfire",
-      models: [
-        "gemini-3-flash-preview",
-        "claude-sonnet-4-5-20250929",
-        "doubao-seed-1-8-251228",
-      ],
-    },
-    {
-      id: "gemini",
-      name: "Google Gemini",
-      models: ["gemini-2.5-pro", "gemini-3-flash-preview"],
-    },
-  ],
-  image: [
-    {
-      id: "volcengine",
-      name: "火山引擎",
-      models: ["doubao-seedream-4-5-251128", "doubao-seedream-4-0-250828"],
-    },
-    {
-      id: "chatfire",
-      name: "Chatfire",
-      models: ["nano-banana-pro", "doubao-seedream-4-5-251128"],
-    },
-    {
-      id: "gemini",
-      name: "Google Gemini",
-      models: ["gemini-3-pro-image-preview"],
-    },
-    { id: "openai", name: "OpenAI", models: ["dall-e-3", "dall-e-2"] },
-  ],
-  video: [
-    {
-      id: "volces",
-      name: "火山引擎",
-      models: [
-        "doubao-seedance-1-5-pro-251215",
-        "doubao-seedance-1-0-lite-i2v-250428",
-        "doubao-seedance-1-0-lite-t2v-250428",
-        "doubao-seedance-1-0-pro-250528",
-        "doubao-seedance-1-0-pro-fast-251015",
-      ],
-    },
-    {
-      id: "chatfire",
-      name: "Chatfire",
-      models: [
-        "doubao-seedance-1-5-pro-251215",
-        "doubao-seedance-1-0-lite-i2v-250428",
-        "doubao-seedance-1-0-lite-t2v-250428",
-        "doubao-seedance-1-0-pro-250528",
-        "doubao-seedance-1-0-pro-fast-251015",
-        "sora-2",
-        "sora-2-pro",
-      ],
-    },
-    {
-      id: "minimax",
-      name: "MiniMax 海螺",
-      models: [
-        "MiniMax-Hailuo-2.3",
-        "MiniMax-Hailuo-2.3-Fast",
-        "MiniMax-Hailuo-02",
-      ],
-    },
-    { id: "openai", name: "OpenAI", models: ["sora-2", "sora-2-pro"] },
-  ],
-};
-
-// 当前可用的厂商列表（显示所有配置的厂商）
-const availableProviders = computed(() => {
-  // 返回当前service_type下的所有厂商
-  return providerConfigs[form.service_type] || [];
-});
-
-// 当前可用的模型列表（从预定义配置中获取）
-const availableModels = computed(() => {
-  if (!form.provider || !form.service_type) return [];
-
-  // 从预定义配置中查找当前厂商的模型列表
-  const providerConfig = providerConfigs[form.service_type]?.find(
-    (p) => p.id === form.provider,
-  );
-
-  return providerConfig?.models || [];
-});
-
-const fullEndpointExample = computed(() => {
-  const baseUrl = form.base_url || "https://api.example.com";
-  const provider = form.provider;
-  const serviceType = form.service_type;
-
-  let endpoint = "";
-
-  if (serviceType === "text") {
-    if (provider === "gemini" || provider === "google") {
-      endpoint = "/v1beta/models/{model}:generateContent";
-    } else {
-      endpoint = "/chat/completions";
-    }
-  } else if (serviceType === "image") {
-    if (provider === "gemini" || provider === "google") {
-      endpoint = "/v1beta/models/{model}:generateContent";
-    } else {
-      endpoint = "/images/generations";
-    }
-  } else if (serviceType === "video") {
-    if (provider === "chatfire") {
-      endpoint = "/video/generations";
-    } else if (
-      provider === "doubao" ||
-      provider === "volcengine" ||
-      provider === "volces"
-    ) {
-      endpoint = "/contents/generations/tasks";
-    } else if (provider === "minimax") {
-      endpoint = "/video_generation";
-    } else if (provider === "openai") {
-      endpoint = "/videos";
-    } else {
-      endpoint = "/video/generations";
-    }
-  }
-
-  return baseUrl + endpoint;
-});
+  is_active: true
+})
 
 const rules: FormRules = {
-  name: [{ required: true, message: "请输入配置名称", trigger: "blur" }],
-  provider: [{ required: true, message: "请选择厂商", trigger: "change" }],
-  base_url: [
-    { required: true, message: "请输入 Base URL", trigger: "blur" },
-    { type: "url", message: "请输入正确的 URL 格式", trigger: "blur" },
-  ],
-  api_key: [{ required: true, message: "请输入 API Key", trigger: "blur" }],
+  name: [{ required: true, message: 'Please enter a config name', trigger: 'blur' }],
+  provider: [{ required: true, message: 'Please choose a provider', trigger: 'change' }],
+  base_url: [{ required: true, message: 'Please enter a Base URL', trigger: 'blur' }],
+  api_key: [{ required: true, message: 'Please enter an API key', trigger: 'blur' }],
   model: [
     {
-      required: true,
-      message: "请至少选择一个模型",
-      trigger: "change",
-      validator: (rule: any, value: any, callback: any) => {
+      validator: (_rule, value, callback) => {
         if (Array.isArray(value) && value.length > 0) {
-          callback();
-        } else if (typeof value === "string" && value.length > 0) {
-          callback();
-        } else {
-          callback(new Error("请至少选择一个模型"));
+          callback()
+          return
         }
+        callback(new Error('Please select at least one model'))
       },
-    },
-  ],
-};
+      trigger: 'change'
+    }
+  ]
+}
+
+const allConfigs = ref<AIServiceConfig[]>([])
+
+const availableProviders = computed(() => getProviderConfigs(form.service_type))
+
+const availableModels = computed(() => {
+  const presetModels = getProviderModels(form.service_type, form.provider)
+  const configuredModels = allConfigs.value
+    .filter((config) => config.service_type === form.service_type && config.provider === form.provider)
+    .flatMap((config) => config.model || [])
+
+  return Array.from(new Set([...presetModels, ...configuredModels]))
+})
+
+const providerDescription = computed(
+  () => getProviderConfig(form.service_type, form.provider)?.description || 'OpenAI-compatible relay.'
+)
+
+const fullEndpointExample = computed(() => {
+  const baseUrl = form.base_url || 'https://relay.example/v1'
+  const endpoint = form.endpoint || getProviderEndpoint(form.service_type, form.provider)
+  return `${baseUrl}${endpoint || ''}`
+})
+
+const relayCount = computed(
+  () =>
+    allConfigs.value.filter((config) => ['custom_relay', 'openclaw'].includes(config.provider || '') && config.is_active)
+      .length
+)
+
+const countByType = (serviceType: AIServiceType) =>
+  allConfigs.value.filter((config) => config.service_type === serviceType && config.is_active).length
+
+const getPresetModel = (serviceType: AIServiceType, provider: string) =>
+  getProviderModels(serviceType, provider)[0] || 'custom'
+
+const applyProviderPreset = (serviceType: AIServiceType, providerId?: string) => {
+  form.base_url = getProviderBaseUrl(serviceType, providerId)
+  form.endpoint = getProviderEndpoint(serviceType, providerId)
+  form.query_endpoint = getProviderQueryEndpoint(serviceType, providerId)
+  const models = getProviderModels(serviceType, providerId)
+  if (!isEdit.value) {
+    form.model = models.length > 0 ? [models[0]] : []
+    if (providerId) {
+      form.name = buildConfigName(providerId, serviceType)
+    }
+  }
+}
 
 const loadConfigs = async () => {
-  loading.value = true;
+  loading.value = true
   try {
-    configs.value = await aiAPI.list(activeTab.value);
+    const [activeConfigs, textConfigs, imageConfigs, videoConfigs] = await Promise.all([
+      aiAPI.list(activeTab.value),
+      aiAPI.list('text'),
+      aiAPI.list('image'),
+      aiAPI.list('video')
+    ])
+    configs.value = activeConfigs
+    allConfigs.value = [...textConfigs, ...imageConfigs, ...videoConfigs]
   } catch (error: any) {
-    ElMessage.error(error.message || "加载失败");
+    ElMessage.error(error.message || 'Failed to load AI configs')
   } finally {
-    loading.value = false;
+    loading.value = false
   }
-};
+}
 
-const generateConfigName = (
-  provider: string,
-  serviceType: AIServiceType,
-): string => {
-  const providerNames: Record<string, string> = {
-    chatfire: "ChatFire",
-    openai: "OpenAI",
-    gemini: "Gemini",
-    google: "Google",
-  };
-
-  const serviceNames: Record<AIServiceType, string> = {
-    text: "文本",
-    image: "图片",
-    video: "视频",
-  };
-
-  const randomNum = Math.floor(Math.random() * 10000)
-    .toString()
-    .padStart(4, "0");
-  const providerName = providerNames[provider] || provider;
-  const serviceName = serviceNames[serviceType] || serviceType;
-
-  return `${providerName}-${serviceName}-${randomNum}`;
-};
+const resetForm = () => {
+  Object.assign(form, {
+    service_type: activeTab.value,
+    provider: 'chatfire',
+    name: '',
+    base_url: '',
+    api_key: '',
+    model: [],
+    endpoint: '',
+    query_endpoint: '',
+    priority: 0,
+    is_active: true
+  })
+  formRef.value?.clearValidate()
+  applyProviderPreset(activeTab.value, 'chatfire')
+}
 
 const showCreateDialog = () => {
-  isEdit.value = false;
-  editingId.value = undefined;
-  resetForm();
-  form.service_type = activeTab.value;
-  form.provider = "chatfire";
-  form.base_url = "https://api.chatfire.site/v1";
-  form.name = generateConfigName("chatfire", activeTab.value);
-  // 图片模型配置默认 nano
-  if (activeTab.value === "image") {
-    form.model = ["nano-banana-pro"];
-  }
-  editDialogVisible.value = true;
-};
+  isEdit.value = false
+  editingId.value = undefined
+  resetForm()
+  editDialogVisible.value = true
+}
 
 const handleEdit = (config: AIServiceConfig) => {
-  isEdit.value = true;
-  editingId.value = config.id;
-
+  isEdit.value = true
+  editingId.value = config.id
   Object.assign(form, {
     service_type: config.service_type,
-    provider: config.provider || "chatfire",
+    provider: config.provider || 'chatfire',
     name: config.name,
     base_url: config.base_url,
     api_key: config.api_key,
     model: Array.isArray(config.model) ? config.model : [config.model],
+    endpoint: config.endpoint || getProviderEndpoint(config.service_type, config.provider),
+    query_endpoint: config.query_endpoint || '',
     priority: config.priority || 0,
-    is_active: config.is_active,
-  });
-  editDialogVisible.value = true;
-};
+    is_active: config.is_active
+  })
+  editDialogVisible.value = true
+}
 
 const handleDelete = async (config: AIServiceConfig) => {
   try {
-    await ElMessageBox.confirm("确定要删除该配置吗？", "警告", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning",
-    });
+    await ElMessageBox.confirm('Delete this AI config?', 'Warning', {
+      confirmButtonText: 'Delete',
+      cancelButtonText: 'Cancel',
+      type: 'warning'
+    })
 
-    await aiAPI.delete(config.id);
-    ElMessage.success("删除成功");
-    loadConfigs();
+    await aiAPI.delete(config.id)
+    ElMessage.success('Deleted')
+    await loadConfigs()
   } catch (error: any) {
-    if (error !== "cancel") {
-      ElMessage.error(error.message || "删除失败");
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || 'Delete failed')
     }
   }
-};
+}
 
 const handleToggleActive = async (config: AIServiceConfig) => {
   try {
-    const newActiveState = !config.is_active;
-    await aiAPI.update(config.id, { is_active: newActiveState });
-    ElMessage.success(newActiveState ? "已启用配置" : "已禁用配置");
-    await loadConfigs();
+    await aiAPI.update(config.id, { is_active: !config.is_active })
+    ElMessage.success(config.is_active ? 'Config disabled' : 'Config enabled')
+    await loadConfigs()
   } catch (error: any) {
-    ElMessage.error(error.message || "操作失败");
+    ElMessage.error(error.message || 'Update failed')
   }
-};
+}
 
 const testConnection = async () => {
-  if (!formRef.value) return;
+  if (!formRef.value) return
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
 
-  const valid = await formRef.value.validate().catch(() => false);
-  if (!valid) return;
-
-  testing.value = true;
+  testing.value = true
   try {
     await aiAPI.testConnection({
       base_url: form.base_url,
       api_key: form.api_key,
       model: form.model,
       provider: form.provider,
-    });
-    ElMessage.success("连接测试成功！");
+      endpoint: form.endpoint,
+      query_endpoint: form.query_endpoint
+    })
+    ElMessage.success('Connection test passed')
   } catch (error: any) {
-    ElMessage.error(error.message || "连接测试失败");
+    ElMessage.error(error.message || 'Connection test failed')
   } finally {
-    testing.value = false;
+    testing.value = false
   }
-};
+}
 
 const handleTest = async (config: AIServiceConfig) => {
-  testing.value = true;
+  testing.value = true
   try {
     await aiAPI.testConnection({
       base_url: config.base_url,
       api_key: config.api_key,
       model: config.model,
       provider: config.provider,
-    });
-    ElMessage.success("连接测试成功！");
+      endpoint: config.endpoint,
+      query_endpoint: config.query_endpoint
+    })
+    ElMessage.success('Connection test passed')
   } catch (error: any) {
-    ElMessage.error(error.message || "连接测试失败");
+    ElMessage.error(error.message || 'Connection test failed')
   } finally {
-    testing.value = false;
+    testing.value = false
   }
-};
+}
 
 const handleSubmit = async () => {
-  if (!formRef.value) return;
+  if (!formRef.value) return
 
   await formRef.value.validate(async (valid) => {
-    if (!valid) return;
+    if (!valid) return
 
-    submitting.value = true;
+    submitting.value = true
     try {
       if (isEdit.value && editingId.value) {
         const updateData: UpdateAIConfigRequest = {
@@ -628,257 +498,229 @@ const handleSubmit = async () => {
           base_url: form.base_url,
           api_key: form.api_key,
           model: form.model,
+          endpoint: form.endpoint,
+          query_endpoint: form.query_endpoint,
           priority: form.priority,
-          is_active: form.is_active,
-        };
-        await aiAPI.update(editingId.value, updateData);
-        ElMessage.success("更新成功");
+          is_active: form.is_active
+        }
+        await aiAPI.update(editingId.value, updateData)
       } else {
-        await aiAPI.create(form);
-        ElMessage.success("创建成功");
+        await aiAPI.create(form)
       }
 
-      editDialogVisible.value = false;
-      loadConfigs();
-      emit("config-updated");
+      ElMessage.success(isEdit.value ? 'Config updated' : 'Config created')
+      editDialogVisible.value = false
+      await loadConfigs()
+      emit('config-updated')
     } catch (error: any) {
-      ElMessage.error(error.message || "操作失败");
+      ElMessage.error(error.message || 'Save failed')
     } finally {
-      submitting.value = false;
+      submitting.value = false
     }
-  });
-};
+  })
+}
 
 const handleTabChange = (tabName: string | number) => {
-  activeTab.value = tabName as AIServiceType;
-  loadConfigs();
-};
+  activeTab.value = tabName as AIServiceType
+  resetForm()
+  loadConfigs()
+}
 
 const handleProviderChange = () => {
-  form.model = [];
-
-  // 根据厂商自动设置 Base URL
-  if (form.provider === "gemini" || form.provider === "google") {
-    form.base_url = "https://generativelanguage.googleapis.com";
-  } else if (form.provider === "minimax") {
-    form.base_url = "https://api.minimaxi.com/v1";
-  } else if (form.provider === "volces" || form.provider === "volcengine") {
-    form.base_url = "https://ark.cn-beijing.volces.com/api/v3";
-  } else if (form.provider === "openai") {
-    form.base_url = "https://api.openai.com/v1";
-  } else {
-    // chatfire 和其他厂商
-    form.base_url = "https://api.chatfire.site/v1";
-  }
-
-  if (!isEdit.value) {
-    form.name = generateConfigName(form.provider, form.service_type);
-  }
-};
-
-const resetForm = () => {
-  const serviceType = form.service_type || "text";
-  Object.assign(form, {
-    service_type: serviceType,
-    provider: "",
-    name: "",
-    base_url: "",
-    api_key: "",
-    model: [],
-    priority: 0,
-    is_active: true,
-  });
-  formRef.value?.resetFields();
-};
+  applyProviderPreset(form.service_type, form.provider)
+}
 
 const showQuickSetupDialog = () => {
-  quickSetupApiKey.value = "";
-  quickSetupVisible.value = true;
-};
+  quickSetupApiKey.value = ''
+  quickSetupVisible.value = true
+}
 
 const handleQuickSetup = async () => {
   if (!quickSetupApiKey.value.trim()) {
-    ElMessage.warning("请输入 API Key");
-    return;
+    ElMessage.warning('Please enter an API key')
+    return
   }
 
-  quickSetupLoading.value = true;
-  const baseUrl = "https://api.chatfire.site/v1";
-  const apiKey = quickSetupApiKey.value.trim();
-
+  quickSetupLoading.value = true
   try {
-    // 加载所有类型的配置，检查是否已存在相同 baseUrl 的配置
-    const [textConfigs, imageConfigs, videoConfigs] = await Promise.all([
-      aiAPI.list("text"),
-      aiAPI.list("image"),
-      aiAPI.list("video"),
-    ]);
+    const baseUrl = 'https://api.chatfire.site/v1'
+    const apiKey = quickSetupApiKey.value.trim()
+    const serviceTypes: AIServiceType[] = ['text', 'image', 'video']
 
-    const createdServices: string[] = [];
-    const skippedServices: string[] = [];
+    for (const serviceType of serviceTypes) {
+      const existing = allConfigs.value.find(
+        (config) => config.service_type === serviceType && config.provider === 'chatfire' && config.base_url === baseUrl
+      )
 
-    // 创建文本配置（如果不存在）
-    const existingTextConfig = textConfigs.find((c) => c.base_url === baseUrl);
-    if (!existingTextConfig) {
-      const textProvider = providerConfigs.text.find(
-        (p) => p.id === "chatfire",
-      )!;
+      if (existing) {
+        continue
+      }
+
       await aiAPI.create({
-        service_type: "text",
-        provider: "chatfire",
-        name: generateConfigName("chatfire", "text"),
+        service_type: serviceType,
+        provider: 'chatfire',
+        name: buildConfigName('chatfire', serviceType),
         base_url: baseUrl,
         api_key: apiKey,
-        model: [textProvider.models[0]],
-        priority: 0,
-      });
-      createdServices.push("文本");
-    } else {
-      skippedServices.push("文本");
+        model: [getPresetModel(serviceType, 'chatfire')],
+        endpoint: getProviderEndpoint(serviceType, 'chatfire'),
+        query_endpoint: getProviderQueryEndpoint(serviceType, 'chatfire'),
+        priority: 0
+      })
     }
 
-    // 创建图片配置（如果不存在）
-    const existingImageConfig = imageConfigs.find(
-      (c) => c.base_url === baseUrl,
-    );
-    if (!existingImageConfig) {
-      const imageProvider = providerConfigs.image.find(
-        (p) => p.id === "chatfire",
-      )!;
-      await aiAPI.create({
-        service_type: "image",
-        provider: "chatfire",
-        name: generateConfigName("chatfire", "image"),
-        base_url: baseUrl,
-        api_key: apiKey,
-        model: [imageProvider.models[0]],
-        priority: 0,
-      });
-      createdServices.push("图片");
-    } else {
-      skippedServices.push("图片");
-    }
-
-    // 创建视频配置（如果不存在）
-    const existingVideoConfig = videoConfigs.find(
-      (c) => c.base_url === baseUrl,
-    );
-    if (!existingVideoConfig) {
-      const videoProvider = providerConfigs.video.find(
-        (p) => p.id === "chatfire",
-      )!;
-      await aiAPI.create({
-        service_type: "video",
-        provider: "chatfire",
-        name: generateConfigName("chatfire", "video"),
-        base_url: baseUrl,
-        api_key: apiKey,
-        model: [videoProvider.models[0]],
-        priority: 0,
-      });
-      createdServices.push("视频");
-    } else {
-      skippedServices.push("视频");
-    }
-
-    // 显示结果消息
-    if (createdServices.length > 0 && skippedServices.length > 0) {
-      ElMessage.success(
-        `已创建 ${createdServices.join("、")} 配置，${skippedServices.join("、")} 配置已存在`,
-      );
-    } else if (createdServices.length > 0) {
-      ElMessage.success(
-        `一键配置成功！已创建 ${createdServices.join("、")} 服务配置`,
-      );
-    } else {
-      ElMessage.info("所有配置已存在，无需重复创建");
-    }
-
-    quickSetupVisible.value = false;
-    loadConfigs();
-    if (createdServices.length > 0) {
-      emit("config-updated");
-    }
+    ElMessage.success('ChatFire presets created')
+    quickSetupVisible.value = false
+    await loadConfigs()
+    emit('config-updated')
   } catch (error: any) {
-    ElMessage.error(error.message || "配置失败");
+    ElMessage.error(error.message || 'Quick setup failed')
   } finally {
-    quickSetupLoading.value = false;
+    quickSetupLoading.value = false
   }
-};
+}
 
-// Load configs when dialog opens
 watch(visible, (val) => {
   if (val) {
-    loadConfigs();
+    resetForm()
+    loadConfigs()
   }
-});
+})
 </script>
 
 <style scoped>
-.ai-config-dialog :deep(.el-dialog__header) {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-primary);
-  margin-right: 0;
-}
-
 .dialog-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   width: 100%;
-  padding-right: 32px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.dialog-title {
+  margin: 0;
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-size: 1.42rem;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.dialog-subtitle {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
 }
 
 .header-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+}
+
+.soft-btn {
+  border-radius: 999px;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.overview-card {
+  padding: 16px 18px;
+  border: 1px solid var(--border-primary);
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 30%),
+    var(--bg-card);
+}
+
+.overview-card strong {
+  display: block;
+  margin-top: 8px;
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-size: 1.7rem;
+  letter-spacing: -0.05em;
+  color: var(--text-primary);
+}
+
+.overview-accent {
+  border-color: var(--border-secondary);
+}
+
+.overview-label {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 .quick-setup-info {
   margin-bottom: 16px;
-  padding: 12px 16px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  font-size: 14px;
-  color: var(--text-primary);
+  padding: 14px 16px;
+  border: 1px solid var(--border-primary);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
 
-  p {
-    margin: 0 0 8px 0;
-  }
+.quick-setup-info ul {
+  margin: 12px 0 0;
+  padding-left: 18px;
+}
 
-  ul {
-    margin: 8px 0;
-    padding-left: 20px;
-  }
+.quick-setup-tip {
+  margin-top: 14px;
+  color: var(--text-muted);
+}
 
-  li {
-    margin: 4px 0;
-    color: var(--text-secondary);
-  }
+.config-form {
+  margin-top: 6px;
+}
 
-  .quick-setup-tip {
-    margin-top: 12px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.form-tip {
+  margin-top: 6px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.endpoint-alert {
+  margin-bottom: 18px;
 }
 
 .quick-setup-footer {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .register-link {
-  font-size: 12px;
   color: var(--text-muted);
+  font-size: 0.78rem;
   text-decoration: none;
-  transition: color 0.2s;
+}
 
-  &:hover {
-    color: var(--accent);
-  }
+.register-link:hover {
+  color: var(--text-primary);
 }
 
 .footer-buttons {
@@ -886,54 +728,26 @@ watch(visible, (val) => {
   gap: 8px;
 }
 
-.dialog-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .ai-config-dialog :deep(.el-dialog__body) {
-  padding: 20px;
-  max-height: 60vh;
+  max-height: 70vh;
   overflow-y: auto;
 }
 
-.config-tabs {
-  margin: 0;
-}
+@media (max-width: 900px) {
+  .overview-grid,
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
 
-.form-tip {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  margin-top: 0.25rem;
-  word-break: break-all;
-  overflow-wrap: break-word;
-  line-height: 1.5;
-}
+  .dialog-header,
+  .quick-setup-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
 
-/* Dark mode */
-.dark .ai-config-dialog :deep(.el-dialog) {
-  background: var(--bg-card);
-}
-
-.dark .ai-config-dialog :deep(.el-dialog__header) {
-  background: var(--bg-card);
-}
-
-.dark :deep(.el-form-item__label) {
-  color: var(--text-primary);
-}
-
-.dark :deep(.el-input__wrapper) {
-  background: var(--bg-secondary);
-  box-shadow: 0 0 0 1px var(--border-primary) inset;
-}
-
-.dark :deep(.el-input__inner) {
-  color: var(--text-primary);
-}
-
-.dark :deep(.el-select .el-input__wrapper) {
-  background: var(--bg-secondary);
+  .header-actions,
+  .footer-buttons {
+    width: 100%;
+  }
 }
 </style>

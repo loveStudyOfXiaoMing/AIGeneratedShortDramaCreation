@@ -7,6 +7,7 @@ export interface Drama {
   description?: string
   genre?: string
   style?: string
+  video_language?: string
   total_episodes: number
   total_duration: number
   total_scenes?: number
@@ -121,6 +122,7 @@ export interface CreateDramaRequest {
   description?: string
   genre?: string
   style?: string
+  video_language?: string
   tags?: string
 }
 
@@ -129,6 +131,7 @@ export interface UpdateDramaRequest {
   description?: string
   genre?: string
   style?: string
+  video_language?: string
   tags?: string
   status?: DramaStatus
 }

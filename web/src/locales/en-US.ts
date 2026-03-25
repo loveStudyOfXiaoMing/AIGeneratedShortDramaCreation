@@ -133,6 +133,33 @@ export default {
     projectNamePlaceholder: 'Enter project name',
     projectDesc: 'Project Description',
     projectDescPlaceholder: 'Enter project description (optional)',
+    videoLanguage: 'Video Language',
+    videoLanguageHint: 'Used as the default language preference for later video dialogue, dubbing, and delivery.',
+    videoLanguages: {
+      zhCN: 'Chinese',
+      enUS: 'English',
+      jaJP: 'Japanese',
+      koKR: 'Korean'
+    },
+    videoLanguageNotes: {
+      zhCN: 'Default for Chinese-speaking short dramas',
+      enUS: 'Suitable for global and bilingual distribution',
+      jaJP: 'Suitable for anime and Japanese-market output',
+      koKR: 'Suitable for Korean-style dialogue and localization'
+    },
+    style: 'Style',
+    stylePlaceholder: 'Select a style',
+    styles: {
+      ghibli: 'Ghibli',
+      guoman: 'Guoman',
+      wasteland: 'Wasteland',
+      nostalgia: 'Nostalgia',
+      pixel: 'Pixel Art',
+      voxel: 'Voxel World',
+      urban: 'Urban',
+      guoman3d: 'Guoman 3D',
+      chibi3d: 'Chibi 3D'
+    },
     deleteConfirm: 'Are you sure you want to delete this project?',
     noCover: 'No cover',
     noDescription: 'No description',

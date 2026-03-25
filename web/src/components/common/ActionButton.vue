@@ -1,28 +1,12 @@
 <template>
-  <!-- Minimalist action button with icon and optional tooltip -->
-  <!-- 简约操作按钮，带图标和可选提示 -->
-  <el-tooltip
-    v-if="tooltip"
-    :content="tooltip"
-    placement="top"
-    :show-after="500"
-  >
-    <button
-      :class="['action-button', variant, { disabled }]"
-      :disabled="disabled"
-      @click="$emit('click')"
-    >
+  <el-tooltip v-if="tooltip" :content="tooltip" placement="top" :show-after="400">
+    <button :class="buttonClass" :disabled="disabled" @click="$emit('click')">
       <el-icon :size="size">
         <component :is="icon" />
       </el-icon>
     </button>
   </el-tooltip>
-  <button
-    v-else
-    :class="['action-button', variant, { disabled }]"
-    :disabled="disabled"
-    @click="$emit('click')"
-  >
+  <button v-else :class="buttonClass" :disabled="disabled" @click="$emit('click')">
     <el-icon :size="size">
       <component :is="icon" />
     </el-icon>
@@ -30,27 +14,28 @@
 </template>
 
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { computed, type Component } from 'vue'
 
-/**
- * ActionButton - Minimalist icon button for actions
- * 操作按钮 - 简约图标按钮用于各种操作
- */
-withDefaults(defineProps<{
-  icon: Component
-  tooltip?: string
-  variant?: 'default' | 'primary' | 'danger'
-  size?: number
-  disabled?: boolean
-}>(), {
-  variant: 'default',
-  size: 16,
-  disabled: false
-})
+const props = withDefaults(
+  defineProps<{
+    icon: Component
+    tooltip?: string
+    variant?: 'default' | 'primary' | 'danger'
+    size?: number
+    disabled?: boolean
+  }>(),
+  {
+    variant: 'default',
+    size: 16,
+    disabled: false
+  }
+)
 
 defineEmits<{
   click: []
 }>()
+
+const buttonClass = computed(() => ['action-button', `variant-${props.variant}`, { disabled: props.disabled }])
 </script>
 
 <style scoped>
@@ -58,46 +43,50 @@ defineEmits<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.5rem;
-  border: none;
-  border-radius: var(--radius-sm);
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .action-button:hover {
-  background: var(--bg-card-hover);
+  background: var(--accent-light);
+  border-color: var(--border-primary);
   color: var(--text-primary);
 }
 
 .action-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
-.action-button.primary:hover {
-  background: var(--accent-light);
-  color: var(--accent);
+.variant-primary:hover {
+  color: var(--text-primary);
 }
 
-.action-button.danger:hover {
-  background: #fef2f2;
-  color: #ef4444;
+.variant-danger:hover {
+  background: var(--error-light);
+  border-color: rgba(255, 122, 122, 0.18);
+  color: var(--error);
 }
 
-.dark .action-button.danger:hover {
-  background: rgba(239, 68, 68, 0.15);
-}
-
-.action-button.disabled {
-  opacity: 0.5;
+.disabled {
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
-.action-button.disabled:hover {
+.disabled:hover {
   background: transparent;
+  border-color: transparent;
   color: var(--text-muted);
+  transform: none;
 }
 </style>

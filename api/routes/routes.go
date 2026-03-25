@@ -43,6 +43,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 	assetHandler := handlers2.NewAssetHandler(db, cfg, log)
 	characterLibraryService := services2.NewCharacterLibraryService(db, log, cfg)
 	characterLibraryHandler := handlers2.NewCharacterLibraryHandler(db, cfg, log, transferService, localStoragePtr)
+	workflowHandler := handlers2.NewWorkflowHandler(db, cfg, transferService, localStoragePtr, log)
 	uploadHandler, err := handlers2.NewUploadHandler(cfg, log, characterLibraryService)
 	if err != nil {
 		log.Fatalw("Failed to create upload handler", "error", err)
@@ -68,6 +69,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, log *logger.Logger, localStora
 			dramas.GET("/:id", dramaHandler.GetDrama)
 			dramas.PUT("/:id", dramaHandler.UpdateDrama)
 			dramas.DELETE("/:id", dramaHandler.DeleteDrama)
+			dramas.GET("/:id/workflow", workflowHandler.GetProjectWorkflowStatus)
+			dramas.POST("/:id/workflow/start", workflowHandler.StartProjectWorkflow)
+			dramas.POST("/:id/workflow/resume", workflowHandler.ResumeProjectWorkflow)
 
 			dramas.PUT("/:id/outline", dramaHandler.SaveOutline)
 			dramas.GET("/:id/characters", dramaHandler.GetCharacters)

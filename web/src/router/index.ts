@@ -18,6 +18,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/drama/DramaManagement.vue')
   },
   {
+    path: '/dramas/:id/auto-workflow',
+    name: 'AutoWorkflow',
+    component: () => import('../views/drama/AutoWorkflow.vue')
+  },
+  {
     path: '/dramas/:id/episode/:episodeNumber',
     name: 'EpisodeWorkflowNew',
     component: () => import('../views/drama/EpisodeWorkflow.vue')

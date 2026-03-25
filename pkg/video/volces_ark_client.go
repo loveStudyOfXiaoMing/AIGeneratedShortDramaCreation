@@ -92,14 +92,8 @@ func (c *VolcesArkClient) GenerateVideo(imageURL, prompt string, opts ...VideoOp
 		model = options.Model
 	}
 
-	// 构建prompt文本（包含duration和ratio参数）
-	promptText := prompt
-	if options.AspectRatio != "" {
-		promptText += fmt.Sprintf("  --ratio %s", options.AspectRatio)
-	}
-	if options.Duration > 0 {
-		promptText += fmt.Sprintf("  --dur %d", options.Duration)
-	}
+	// Seedance 的 content.text 对格式更严格，使用精简自然语言提示词。
+	promptText := buildDoubaoSafePrompt(prompt, options)
 
 	content := []VolcesArkContent{
 		{

@@ -1,8 +1,11 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	models "github.com/drama-generator/backend/domain/models"
@@ -13,6 +16,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var minorAgePattern = regexp.MustCompile(`([0-9]{1,2})\s*岁`)
+
 type CharacterLibraryService struct {
 	db          *gorm.DB
 	log         *logger.Logger
@@ -20,6 +25,174 @@ type CharacterLibraryService struct {
 	aiService   *AIService
 	taskService *TaskService
 	promptI18n  *PromptI18n
+}
+
+type characterViewConfig struct {
+	frameType string
+	viewHint  string
+}
+
+func containsMinorDescriptor(prompt string) bool {
+	matches := minorAgePattern.FindAllStringSubmatch(prompt, -1)
+	for _, match := range matches {
+		if len(match) < 2 {
+			continue
+		}
+		if age := strings.TrimSpace(match[1]); age != "" {
+			switch age {
+			case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16":
+				return true
+			}
+		}
+	}
+
+	minorHints := []string{
+		"小女孩", "小男孩", "女孩", "男孩", "孩童", "儿童", "小朋友", "少女", "少年",
+	}
+	for _, hint := range minorHints {
+		if strings.Contains(prompt, hint) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func sanitizeMinorCharacterPrompt(prompt string) string {
+	if !containsMinorDescriptor(prompt) {
+		return prompt
+	}
+
+	replacer := strings.NewReplacer(
+		"长期缺乏照顾", "安静内敛",
+		"瘦弱单薄", "身形轻盈",
+		"瘦小", "娇小",
+		"不健康的潮红", "自然红润",
+		"火辣辣的潮红", "自然红润",
+		"细密的汗珠", "清爽自然的面部细节",
+		"嘴唇略显干裂", "嘴唇线条柔和",
+		"委屈", "安静",
+		"泪水", "清澈目光",
+		"微红令人心碎", "自然柔和",
+		"令人心碎的凄凉感", "温柔安静的气质",
+		"凄凉感", "安静气质",
+		"破碎感", "柔和气质",
+		"脆弱", "温柔",
+	)
+
+	safePrompt := replacer.Replace(prompt)
+	safePrompt += "，整体形象健康、自然、干净，儿童形象温和友好。"
+	return safePrompt
+}
+
+func getCharacterViewConfigs() []characterViewConfig {
+	return []characterViewConfig{
+		{frameType: "front", viewHint: "front-facing full body standing pose, face fully visible, both eyes visible, shoulders and toes facing the camera, not side view, not back view"},
+		{frameType: "side", viewHint: "strict side profile full body standing pose, only one side of the face visible, body turned 90 degrees, not front view, not back view"},
+		{frameType: "back", viewHint: "back-facing full body standing pose, back of head and outfit visible, no facial features visible, not front view, not side view"},
+	}
+}
+
+func getCharacterViewConfig(frameType string) (characterViewConfig, bool) {
+	for _, config := range getCharacterViewConfigs() {
+		if config.frameType == frameType {
+			return config, true
+		}
+	}
+	return characterViewConfig{}, false
+}
+
+func (s *CharacterLibraryService) buildCharacterImagePrompt(character models.Character, drama models.Drama, style string) string {
+	prompt := character.Name
+	if character.Appearance != nil && *character.Appearance != "" {
+		prompt = *character.Appearance
+	} else if character.Description != nil && *character.Description != "" {
+		prompt = *character.Description
+	}
+
+	styleHints := make([]string, 0, 2)
+	if drama.Style != "" && drama.Style != "realistic" {
+		styleHints = append(styleHints, drama.Style)
+	}
+	if strings.TrimSpace(style) != "" {
+		styleHints = append(styleHints, strings.TrimSpace(style))
+	}
+	if len(styleHints) > 0 {
+		prompt += ", " + strings.Join(styleHints, ", ")
+	}
+
+	return sanitizeMinorCharacterPrompt(prompt)
+}
+
+func (s *CharacterLibraryService) generateCharacterViewImage(
+	character *models.Character,
+	drama *models.Drama,
+	frameType string,
+	modelName string,
+	style string,
+	imageService *ImageGenerationService,
+) (*models.ImageGeneration, error) {
+	viewConfig, ok := getCharacterViewConfig(frameType)
+	if !ok {
+		return nil, fmt.Errorf("unsupported frame type: %s", frameType)
+	}
+
+	prompt := s.buildCharacterImagePrompt(*character, *drama, style)
+	negativePrompt := "complex background, scenery, furniture, props, crowd, multiple characters, text, watermark, logo, border, frame"
+	viewPrompt := fmt.Sprintf(
+		"%s, same character design, same clothing, same hairstyle, same accessories, %s, pure white seamless studio background, isolated single character, no environment, no props, no extra objects, clean soft studio lighting, professional character turnaround sheet, highly consistent identity",
+		prompt,
+		viewConfig.viewHint,
+	)
+
+	dramaIDStr := fmt.Sprintf("%d", character.DramaID)
+	imageType := "character"
+	req := &GenerateImageRequest{
+		DramaID:        dramaIDStr,
+		CharacterID:    &character.ID,
+		ImageType:      imageType,
+		FrameType:      &viewConfig.frameType,
+		Prompt:         viewPrompt,
+		NegativePrompt: &negativePrompt,
+		Provider:       "openai",
+		Model:          modelName,
+		Size:           "2560x1440",
+		Quality:        "standard",
+	}
+
+	return imageService.GenerateImage(req)
+}
+
+func (s *CharacterLibraryService) generateCharacterTurnaroundSheet(
+	character *models.Character,
+	drama *models.Drama,
+	modelName string,
+	style string,
+	imageService *ImageGenerationService,
+) (*models.ImageGeneration, error) {
+	prompt := s.buildCharacterImagePrompt(*character, *drama, style)
+	negativePrompt := "complex background, scenery, furniture, props, crowd, multiple characters, text, watermark, logo, border, frame, cropped body, close-up portrait, split panel border"
+	frameType := "sheet"
+	viewPrompt := fmt.Sprintf(
+		"%s, one single turnaround sheet image, show the same character three times in one canvas: left strict side profile full body, center front-facing full body, right back-facing full body, identical clothing hairstyle accessories and body proportions across all three poses, pure white seamless studio background, isolated single character presentation, no environment, no props, no extra objects, clean soft studio lighting, fashion lookbook layout, full body visible from head to toe, evenly spaced composition",
+		prompt,
+	)
+
+	dramaIDStr := fmt.Sprintf("%d", character.DramaID)
+	req := &GenerateImageRequest{
+		DramaID:        dramaIDStr,
+		CharacterID:    &character.ID,
+		ImageType:      "character",
+		FrameType:      &frameType,
+		Prompt:         viewPrompt,
+		NegativePrompt: &negativePrompt,
+		Provider:       "openai",
+		Model:          modelName,
+		Size:           "1536x2048",
+		Quality:        "standard",
+	}
+
+	return imageService.GenerateImage(req)
 }
 
 func NewCharacterLibraryService(db *gorm.DB, log *logger.Logger, cfg *config.Config) *CharacterLibraryService {
@@ -322,47 +495,48 @@ func (s *CharacterLibraryService) GenerateCharacterImage(characterID string, ima
 		return nil, err
 	}
 
-	// 构建生成提示词 - 使用详细的外貌描述，添加干净背景要求
-	prompt := ""
-
-	// 优先使用appearance字段，它包含了最详细的外貌描述
-	if character.Appearance != nil && *character.Appearance != "" {
-		prompt = *character.Appearance
-	} else if character.Description != nil && *character.Description != "" {
-		prompt = *character.Description
-	} else {
-		prompt = character.Name
+	emptyReferenceImages, err := json.Marshal([]string{})
+	if err == nil {
+		if updateErr := s.db.Model(&models.Character{}).
+			Where("id = ?", character.ID).
+			Update("reference_images", emptyReferenceImages).Error; updateErr != nil {
+			s.log.Warnw("Failed to reset character reference image slots", "character_id", characterID, "error", updateErr)
+		}
 	}
 
-	// 使用已经加载的 drama 的 style 信息
-	if drama.Style != "" && drama.Style != "realistic" {
-		prompt += ", " + drama.Style
-	}
-	// 调用图片生成服务
-	dramaIDStr := fmt.Sprintf("%d", character.DramaID)
-	imageType := "character"
-	req := &GenerateImageRequest{
-		DramaID:     dramaIDStr,
-		CharacterID: &character.ID,
-		ImageType:   imageType,
-		Prompt:      prompt,
-		Provider:    "openai",    // 或从配置读取
-		Model:       modelName,   // 使用用户指定的模型
-		Size:        "2560x1440", // 3,686,400像素，满足API最低要求（16:9比例）
-		Quality:     "standard",
-	}
-
-	imageGen, err := imageService.GenerateImage(req)
+	imageGen, err := s.generateCharacterTurnaroundSheet(&character, &drama, modelName, style, imageService)
 	if err != nil {
-		s.log.Errorw("Failed to generate character image", "error", err)
+		s.log.Errorw("Failed to generate character turnaround sheet", "error", err, "character_id", characterID)
 		return nil, fmt.Errorf("图片生成失败: %w", err)
 	}
 
-	// 异步处理：在后台监听图片生成完成，然后更新角色image_url
-	go s.waitAndUpdateCharacterImage(character.ID, imageGen.ID)
+	s.log.Infow("Character turnaround sheet generation started", "character_id", characterID, "image_gen_id", imageGen.ID)
+	return imageGen, nil
+}
 
-	// 立即返回ImageGeneration对象，让前端可以轮询状态
-	s.log.Infow("Character image generation started", "character_id", characterID, "image_gen_id", imageGen.ID)
+func (s *CharacterLibraryService) GenerateSingleCharacterImage(characterID string, frameType string, imageService *ImageGenerationService, modelName string, style string) (*models.ImageGeneration, error) {
+	var character models.Character
+	if err := s.db.Where("id = ?", characterID).First(&character).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("character not found")
+		}
+		return nil, err
+	}
+
+	var drama models.Drama
+	if err := s.db.Where("id = ? ", character.DramaID).First(&drama).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("unauthorized")
+		}
+		return nil, err
+	}
+
+	imageGen, err := s.generateCharacterViewImage(&character, &drama, frameType, modelName, style, imageService)
+	if err != nil {
+		return nil, fmt.Errorf("图片生成失败: %w", err)
+	}
+
+	s.log.Infow("Character single-view image generation started", "character_id", characterID, "image_gen_id", imageGen.ID, "frame_type", frameType)
 	return imageGen, nil
 }
 

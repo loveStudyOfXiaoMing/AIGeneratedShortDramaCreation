@@ -151,6 +151,20 @@ export default {
     projectNamePlaceholder: '请输入项目名称',
     projectDesc: '项目描述',
     projectDescPlaceholder: '请输入项目描述（可选）',
+    videoLanguage: '视频语言',
+    videoLanguageHint: '作为后续视频对白、配音和成片输出的默认语言偏好。',
+    videoLanguages: {
+      zhCN: '中文',
+      enUS: '英文',
+      jaJP: '日语',
+      koKR: '韩语'
+    },
+    videoLanguageNotes: {
+      zhCN: '适合中文短剧和本地平台分发',
+      enUS: '适合海外发布和双语内容',
+      jaJP: '适合二次元和日系表达',
+      koKR: '适合韩系对白和本地化输出'
+    },
     style: '风格',
     stylePlaceholder: '请选择风格',
     styles: {

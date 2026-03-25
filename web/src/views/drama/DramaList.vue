@@ -82,7 +82,7 @@
       <el-dialog
         v-model="editDialogVisible"
         :title="$t('drama.editProject')"
-        width="520px"
+        width="980px"
         :close-on-click-modal="false"
         class="edit-dialog"
       >
@@ -108,32 +108,36 @@
               resize="none"
             />
           </el-form-item>
+          <el-form-item :label="$t('drama.videoLanguage')" required>
+            <div class="language-shell" role="radiogroup" :aria-label="$t('drama.videoLanguage')">
+              <button
+                v-for="item in languageOptions"
+                :key="item.value"
+                type="button"
+                :class="['language-card', { selected: editForm.video_language === item.value }]"
+                @click="editForm.video_language = item.value"
+              >
+                <strong>{{ $t(item.labelKey) }}</strong>
+                <span>{{ $t(item.noteKey) }}</span>
+              </button>
+            </div>
+          </el-form-item>
           <el-form-item :label="$t('drama.style')" required>
-            <el-select
-              v-model="editForm.style"
-              :placeholder="$t('drama.stylePlaceholder')"
-              size="large"
-              style="width: 100%"
-            >
-              <el-option :label="$t('drama.styles.ghibli')" value="ghibli" />
-              <el-option :label="$t('drama.styles.guoman')" value="guoman" />
-              <el-option
-                :label="$t('drama.styles.wasteland')"
-                value="wasteland"
-              />
-              <el-option
-                :label="$t('drama.styles.nostalgia')"
-                value="nostalgia"
-              />
-              <el-option :label="$t('drama.styles.pixel')" value="pixel" />
-              <el-option :label="$t('drama.styles.voxel')" value="voxel" />
-              <el-option :label="$t('drama.styles.urban')" value="urban" />
-              <el-option
-                :label="$t('drama.styles.guoman3d')"
-                value="guoman3d"
-              />
-              <el-option :label="$t('drama.styles.chibi3d')" value="chibi3d" />
-            </el-select>
+            <div class="style-grid" role="radiogroup" aria-label="Drama styles">
+              <button
+                v-for="item in styleOptions"
+                :key="item.value"
+                type="button"
+                :class="['style-card', { selected: editForm.style === item.value }]"
+                @click="editForm.style = item.value"
+              >
+                <img :src="item.previewImage" :alt="$t(item.labelKey)" class="style-preview" />
+                <div class="style-copy">
+                  <strong>{{ $t(item.labelKey) }}</strong>
+                  <span>{{ item.summary }}</span>
+                </div>
+              </button>
+            </div>
           </el-form-item>
         </el-form>
         <template #footer>
@@ -211,6 +215,8 @@ import {
 } from "@element-plus/icons-vue";
 import { dramaAPI } from "@/api/drama";
 import type { Drama, DramaListQuery } from "@/types/drama";
+import { dramaStyleGallery } from "@/constants/dramaStyleGallery";
+import { videoLanguageOptions } from "@/constants/videoLanguages";
 import {
   AppHeader,
   ProjectCard,
@@ -253,11 +259,14 @@ const viewDrama = (id: string) => router.push(`/dramas/${id}`);
 // Edit dialog state / 编辑对话框状态
 const editDialogVisible = ref(false);
 const editLoading = ref(false);
+const styleOptions = dramaStyleGallery;
+const languageOptions = videoLanguageOptions;
 const editForm = ref({
   id: "",
   title: "",
   description: "",
   style: "ghibli",
+  video_language: "zh-CN",
 });
 
 // Open edit dialog / 打开编辑对话框
@@ -271,6 +280,7 @@ const editDrama = async (id: string) => {
       title: drama.title,
       description: drama.description || "",
       style: drama.style || "ghibli",
+      video_language: drama.video_language || "zh-CN",
     };
   } catch (error: any) {
     ElMessage.error(error.message || "加载失败");
@@ -293,6 +303,7 @@ const saveEdit = async () => {
       title: editForm.value.title,
       description: editForm.value.description,
       style: editForm.value.style,
+      video_language: editForm.value.video_language,
     });
     ElMessage.success("保存成功");
     editDialogVisible.value = false;
@@ -559,6 +570,117 @@ onMounted(() => {
   margin-bottom: 0.5rem;
 }
 
+.language-shell {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.language-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 82px;
+  padding: 14px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.language-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-secondary);
+  box-shadow: var(--shadow-card);
+}
+
+.language-card.selected {
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-glow);
+}
+
+.language-card strong {
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+
+.language-card span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.style-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.style-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-secondary);
+  box-shadow: var(--shadow-card);
+}
+
+.style-card.selected {
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-glow);
+}
+
+.style-preview {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 92px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+}
+
+.style-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.style-copy strong {
+  font-family: 'Space Grotesk', 'Noto Sans SC', sans-serif;
+  font-size: 0.88rem;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.style-copy span {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .dialog-footer {
   display: flex;
   justify-content: flex-end;
@@ -574,5 +696,12 @@ onMounted(() => {
 .action-button.danger:hover {
   color: #ef4444;
   background: rgba(239, 68, 68, 0.1);
+}
+
+@media (max-width: 900px) {
+  .language-shell,
+  .style-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

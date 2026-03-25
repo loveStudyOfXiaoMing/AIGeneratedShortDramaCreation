@@ -1,4 +1,4 @@
-package services
+﻿package services
 
 import (
 	"strconv"
@@ -77,7 +77,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
 		First(&episode).Error
 
 	if err != nil {
-		return "", fmt.Errorf("剧集不存在或无权限访问")
+        return "", fmt.Errorf("episode not found or access denied")
 	}
 
 	// 获取剧本内容
@@ -87,7 +87,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
 	} else if episode.Description != nil && *episode.Description != "" {
 		scriptContent = *episode.Description
 	} else {
-		return "", fmt.Errorf("剧本内容为空，请先生成剧集内容")
+        return "", fmt.Errorf("script content is empty, please generate episode content first")
 	}
 
 	// 获取该剧本的所有角色
@@ -97,7 +97,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
 	}
 
 	// 构建角色列表字符串（包含ID和名称）
-	characterList := "无角色"
+    characterList := "none"
 	if len(characters) > 0 {
 		var charInfoList []string
 		for _, char := range characters {
@@ -113,7 +113,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
 	}
 
 	// 构建场景列表字符串（包含ID、地点、时间）
-	sceneList := "无场景"
+    sceneList := "none"
 	if len(scenes) > 0 {
 		var sceneInfoList []string
 		for _, bg := range scenes {
@@ -194,7 +194,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
       "result": "保险箱门突然弹开发出刺耳金属声，扬起灰尘在手电筒光束中飘散，箱内空无一物只有几张发黄的旧报纸，陈峥表情从期待转为震惊和失望，瞳孔放大",
       "atmosphere": "昏暗冷色调·青灰色为主，只有手电筒光束在黑暗中晃动，远处传来海浪拍打码头的沉闷声，整体氛围压抑沉重",
       "emotion": "好奇感↑↑转失望↓（情绪反转）",
-      "duration": 9,
+      "duration": 15,
       "bgm_prompt": "低沉紧张的弦乐，节奏缓慢，营造压抑悬疑氛围",
       "sound_effect": "金属碰撞声、灰尘飘散声、海浪拍打声",
       "characters": [159],
@@ -214,7 +214,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
       "result": "两人站在昏暗中陷入沉思，手电筒光束照在地面形成圆形光斑，背景传来微弱的金属摩擦声，气氛紧张凝重",
       "atmosphere": "低调光线·暗部占画面70%，侧面硬光勾勒人物轮廓，冷暖光对比强烈，海风吹过产生呼啸声，营造紧迫感",
       "emotion": "紧张感↑↑·警惕↑↑（悬置）",
-      "duration": 7,
+      "duration": 15,
       "bgm_prompt": "紧张感逐渐升级的音效，低频持续音",
       "sound_effect": "呼吸声、金属摩擦声、海风呼啸声",
       "characters": [159, 160],
@@ -241,14 +241,14 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
 - 例如：如果镜头发生在"城市公寓卧室·凌晨"，应选择id为1的场景背景
 
 **duration时长估算规则（秒）**：
-- **所有镜头时长必须在4-12秒范围内**，确保节奏合理流畅
+- **所有镜头时长必须在12-18秒范围内**，优先保持单镜头接近15秒，保证镜头更完整。
 - **综合估算原则**：时长由对话内容、动作复杂度、情绪节奏三方面综合决定
 
 **估算步骤**：
 1. **基础时长**（从场景内容判断）：
-   - 纯对话场景（无明显动作）：基础4秒
-   - 纯动作场景（无对话）：基础5秒
-   - 对话+动作混合场景：基础6秒
+   - 纯对话场景（无明显动作）：基础12秒
+   - 纯动作场景（无对白）：基础13秒
+   - 对话+动作混合场景：基础15秒
 
 2. **对话调整**（根据台词字数增加时长）：
    - 无对话：+0秒
@@ -263,7 +263,7 @@ func (s *StoryboardService) GenerateStoryboard(episodeID string, model string) (
    - 复杂动作（打斗、追逐、大幅度移动）：+2-4秒
    - 环境展示（全景扫描、氛围营造）：+2-5秒
 
-4. **最终时长** = 基础时长 + 对话调整 + 动作调整，确保结果在4-12秒范围内
+4. **最终时长** = 基础时长 + 对话调整 + 动作调整，确保结果在12-18秒范围内，并优先接近15秒
 
 **示例**：
 - "陈峥转身离开"（简单动作，无对话）：5 + 0 + 1 = 6秒

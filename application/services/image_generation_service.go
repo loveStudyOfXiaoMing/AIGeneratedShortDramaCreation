@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -89,6 +90,108 @@ type GenerateImageRequest struct {
 	Height          *int     `json:"height"`
 	ImageLocalPath  *string  `json:"image_local_path"` // 本地图片路径，用于图生图
 	ReferenceImages []string `json:"reference_images"` // 参考图片URL列表
+}
+
+func normalizeCharacterFrameType(frameType *string) string {
+	if frameType == nil {
+		return "sheet"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(*frameType)) {
+	case "sheet", "turnaround", "turnaround_sheet", "baseline_sheet":
+		return "sheet"
+	case "front", "first", "main", "":
+		return "front"
+	case "side", "profile":
+		return "side"
+	case "back", "rear":
+		return "back"
+	default:
+		return strings.ToLower(strings.TrimSpace(*frameType))
+	}
+}
+
+func buildCharacterSheetReferenceImages(imageURL string) ([]byte, error) {
+	references := []string{}
+	if trimmed := strings.TrimSpace(imageURL); trimmed != "" {
+		references = append(references, trimmed)
+	}
+	return json.Marshal(references)
+}
+
+var (
+	storyboardFrameHintPattern = regexp.MustCompile(`(?i)(anime\s+style|first\s+frame|key\s+frame|last\s+frame|action\s+frame|panel\s+frame|image\s*ratio\s*:\s*\d+\s*:\s*\d+)`)
+	duplicateCommaPattern      = regexp.MustCompile(`[，,]\s*[，,]+`)
+	duplicateWhitespacePattern = regexp.MustCompile(`\s{2,}`)
+)
+
+func sanitizeStoryboardPrompt(prompt string) string {
+	cleaned := strings.TrimSpace(prompt)
+	if cleaned == "" {
+		return cleaned
+	}
+
+	cleaned = storyboardFrameHintPattern.ReplaceAllString(cleaned, " ")
+	cleaned = duplicateCommaPattern.ReplaceAllString(cleaned, ", ")
+	cleaned = duplicateWhitespacePattern.ReplaceAllString(cleaned, " ")
+	cleaned = strings.TrimSpace(cleaned)
+	cleaned = strings.Trim(cleaned, ",，")
+
+	return cleaned
+}
+
+func sanitizeMinorStoryboardPrompt(prompt string) string {
+	if !containsMinorDescriptor(prompt) {
+		return prompt
+	}
+
+	replacer := strings.NewReplacer(
+		"凄凉", "安静",
+		"绝望", "克制",
+		"崩溃", "紧张",
+		"心碎", "低落",
+		"被抛弃", "独自等待",
+		"抛弃", "离开",
+		"无助", "安静",
+		"孤独", "独处",
+		"痛苦", "沉默",
+		"悲伤", "安静",
+		"哭", "目光湿润",
+		"泪", "目光",
+		"烈日", "日光",
+		"暴晒", "明亮日光",
+		"无人遮挡", "空旷开阔",
+	)
+
+	safePrompt := replacer.Replace(prompt)
+	safePrompt += "，整体画面保持健康、克制、非伤害性的叙事表达。"
+	return safePrompt
+}
+
+func mergeCharacterReferenceImages(raw []byte, frameType string, imageURL string) ([]byte, error) {
+	viewOrder := []string{"front", "side", "back"}
+	existing := make([]string, len(viewOrder))
+	if len(raw) > 0 {
+		var decoded []string
+		_ = json.Unmarshal(raw, &decoded)
+		for index := 0; index < len(viewOrder) && index < len(decoded); index++ {
+			existing[index] = strings.TrimSpace(decoded[index])
+		}
+	}
+
+	if frameType == "" {
+		frameType = "front"
+	}
+	frameIndex := map[string]int{
+		"front": 0,
+		"side":  1,
+		"back":  2,
+	}
+	if index, ok := frameIndex[frameType]; ok {
+		existing[index] = strings.TrimSpace(imageURL)
+	}
+
+	return json.Marshal(existing)
 }
 
 func (s *ImageGenerationService) GenerateImage(request *GenerateImageRequest) (*models.ImageGeneration, error) {
@@ -262,8 +365,12 @@ func (s *ImageGenerationService) ProcessImageGeneration(imageGenID uint) {
 		opts = append(opts, image.WithReferenceImages(referenceImages))
 	}
 
-	// 构建完整的提示词：风格提示词 + 用户提示词
+	// 构建完整的提示词：统一项目风格，移除分镜里遗留的冲突风格后缀
 	prompt := imageGen.Prompt
+	if imageGen.ImageType == string(models.ImageTypeStoryboard) {
+		prompt = sanitizeStoryboardPrompt(prompt)
+		prompt = sanitizeMinorStoryboardPrompt(prompt)
+	}
 
 	// 如果drama有风格设置，添加风格提示词
 	if drama.Style != "" && drama.Style != "realistic" {
@@ -428,19 +535,44 @@ func (s *ImageGenerationService) completeImageGeneration(imageGenID uint, result
 
 	// 如果关联了角色，同步更新角色的image_url和local_path
 	if imageGen.CharacterID != nil {
-		characterUpdates := map[string]interface{}{
-			"image_url": result.ImageURL,
+		var character models.Character
+		if err := s.db.Select("id", "reference_images").Where("id = ?", *imageGen.CharacterID).First(&character).Error; err != nil {
+			s.log.Errorw("Failed to load character before updating generated image", "error", err, "character_id", *imageGen.CharacterID)
 		}
-		if localPath != nil {
-			characterUpdates["local_path"] = localPath
+
+		characterUpdates := map[string]interface{}{}
+		frameType := normalizeCharacterFrameType(imageGen.FrameType)
+		if frameType == "sheet" || frameType == "front" {
+			characterUpdates["image_url"] = result.ImageURL
+			if localPath != nil {
+				characterUpdates["local_path"] = localPath
+			}
 		}
-		if err := s.db.Model(&models.Character{}).Where("id = ?", *imageGen.CharacterID).Updates(characterUpdates).Error; err != nil {
-			s.log.Errorw("Failed to update character", "error", err, "character_id", *imageGen.CharacterID)
+
+		if frameType == "sheet" {
+			if referenceImages, err := buildCharacterSheetReferenceImages(result.ImageURL); err != nil {
+				s.log.Errorw("Failed to build character sheet reference images", "error", err, "character_id", *imageGen.CharacterID)
+			} else {
+				characterUpdates["reference_images"] = referenceImages
+			}
 		} else {
-			s.log.Infow("Character updated with generated image",
-				"character_id", *imageGen.CharacterID,
-				"image_url", truncateImageURL(result.ImageURL),
-				"local_path", localPath)
+			if mergedReferenceImages, err := mergeCharacterReferenceImages(character.ReferenceImages, frameType, result.ImageURL); err != nil {
+				s.log.Errorw("Failed to merge character reference images", "error", err, "character_id", *imageGen.CharacterID, "frame_type", frameType)
+			} else {
+				characterUpdates["reference_images"] = mergedReferenceImages
+			}
+		}
+
+		if len(characterUpdates) > 0 {
+			if err := s.db.Model(&models.Character{}).Where("id = ?", *imageGen.CharacterID).Updates(characterUpdates).Error; err != nil {
+				s.log.Errorw("Failed to update character", "error", err, "character_id", *imageGen.CharacterID)
+			} else {
+				s.log.Infow("Character updated with generated image",
+					"character_id", *imageGen.CharacterID,
+					"frame_type", frameType,
+					"image_url", truncateImageURL(result.ImageURL),
+					"local_path", localPath)
+			}
 		}
 	}
 
@@ -486,7 +618,7 @@ func (s *ImageGenerationService) updateImageGenError(imageGenID uint, errorMsg s
 }
 
 func (s *ImageGenerationService) getImageClient(provider string) (image.ImageClient, error) {
-	config, err := s.aiService.GetDefaultConfig("image")
+	config, err := s.aiService.GetPreferredConfig("image", provider, "")
 	if err != nil {
 		return nil, fmt.Errorf("no image AI config found: %w", err)
 	}
@@ -504,25 +636,18 @@ func (s *ImageGenerationService) getImageClient(provider string) (image.ImageCli
 	}
 
 	// 根据 provider 自动设置默认端点
-	var endpoint string
+	endpoint := strings.TrimSpace(config.Endpoint)
 	var queryEndpoint string
 
 	switch actualProvider {
-	case "openai", "dalle":
-		endpoint = "/images/generations"
-		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
-	case "chatfire":
-		endpoint = "/images/generations"
+	case "openai", "dalle", "chatfire", "openclaw", "custom_relay":
 		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	case "volcengine", "volces", "doubao":
-		endpoint = "/images/generations"
 		queryEndpoint = ""
 		return image.NewVolcEngineImageClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
 	case "gemini", "google":
-		endpoint = "/v1beta/models/{model}:generateContent"
 		return image.NewGeminiImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	default:
-		endpoint = "/images/generations"
 		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	}
 }
@@ -532,21 +657,9 @@ func (s *ImageGenerationService) getImageClientWithModel(provider string, modelN
 	var config *models.AIServiceConfig
 	var err error
 
-	// 如果指定了模型，尝试获取对应的配置
-	if modelName != "" {
-		config, err = s.aiService.GetConfigForModel("image", modelName)
-		if err != nil {
-			s.log.Warnw("Failed to get config for model, using default", "model", modelName, "error", err)
-			config, err = s.aiService.GetDefaultConfig("image")
-			if err != nil {
-				return nil, fmt.Errorf("no image AI config found: %w", err)
-			}
-		}
-	} else {
-		config, err = s.aiService.GetDefaultConfig("image")
-		if err != nil {
-			return nil, fmt.Errorf("no image AI config found: %w", err)
-		}
+	config, err = s.aiService.GetPreferredConfig("image", provider, modelName)
+	if err != nil {
+		return nil, fmt.Errorf("no image AI config found: %w", err)
 	}
 
 	// 使用指定的模型或配置中的第一个模型
@@ -562,25 +675,18 @@ func (s *ImageGenerationService) getImageClientWithModel(provider string, modelN
 	}
 
 	// 根据 provider 自动设置默认端点
-	var endpoint string
+	endpoint := strings.TrimSpace(config.Endpoint)
 	var queryEndpoint string
 
 	switch actualProvider {
-	case "openai", "dalle":
-		endpoint = "/images/generations"
-		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
-	case "chatfire":
-		endpoint = "/images/generations"
+	case "openai", "dalle", "chatfire", "openclaw", "custom_relay":
 		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	case "volcengine", "volces", "doubao":
-		endpoint = "/images/generations"
 		queryEndpoint = ""
 		return image.NewVolcEngineImageClient(config.BaseURL, config.APIKey, model, endpoint, queryEndpoint), nil
 	case "gemini", "google":
-		endpoint = "/v1beta/models/{model}:generateContent"
 		return image.NewGeminiImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	default:
-		endpoint = "/images/generations"
 		return image.NewOpenAIImageClient(config.BaseURL, config.APIKey, model, endpoint), nil
 	}
 }
@@ -741,6 +847,19 @@ type BackgroundInfo struct {
 	StoryboardCount   int    `json:"scene_count"`
 }
 
+func preferredStoryboardsForGeneration(storyboards []models.Storyboard) []models.Storyboard {
+	primary := make([]models.Storyboard, 0, len(storyboards))
+	for _, storyboard := range storyboards {
+		if storyboard.IsPrimary {
+			primary = append(primary, storyboard)
+		}
+	}
+	if len(primary) > 0 {
+		return primary
+	}
+	return storyboards
+}
+
 func (s *ImageGenerationService) BatchGenerateImagesForEpisode(episodeID string) ([]*models.ImageGeneration, error) {
 	var ep models.Episode
 	if err := s.db.Preload("Drama").Where("id = ?", episodeID).First(&ep).Error; err != nil {
@@ -748,18 +867,20 @@ func (s *ImageGenerationService) BatchGenerateImagesForEpisode(episodeID string)
 	}
 	// 从数据库读取已保存的场景
 	var scenes []models.Storyboard
-	if err := s.db.Where("episode_id = ?", episodeID).Find(&scenes).Error; err != nil {
+	if err := s.db.Where("episode_id = ?", episodeID).Order("storyboard_number ASC").Find(&scenes).Error; err != nil {
 		return nil, fmt.Errorf("failed to get scenes: %w", err)
 	}
+	targetStoryboards := preferredStoryboardsForGeneration(scenes)
 
-	backgrounds := s.extractUniqueBackgrounds(scenes)
+	backgrounds := s.extractUniqueBackgrounds(targetStoryboards)
 	s.log.Infow("Extracted unique backgrounds",
 		"episode_id", episodeID,
-		"background_count", len(backgrounds))
+		"background_count", len(backgrounds),
+		"target_storyboard_count", len(targetStoryboards))
 
 	// 为每个背景生成图片
 	var results []*models.ImageGeneration
-	for _, bg := range scenes {
+	for _, bg := range targetStoryboards {
 		if bg.ImagePrompt == nil || *bg.ImagePrompt == "" {
 			s.log.Warnw("Background has no prompt, skipping", "scene_id", bg.ID)
 			continue
